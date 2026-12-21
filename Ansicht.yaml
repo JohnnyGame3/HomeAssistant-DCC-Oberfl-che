@@ -1,0 +1,21 @@
+title: Modellbahn
+views:
+  - title: Fahrpult
+    path: fahrpult
+    icon: mdi:train
+    panel: true
+    cards:
+      - type: custom:dcc-lok-karte
+  - title: Gleisplan
+    path: gleisplan
+    icon: mdi:map
+    panel: true
+    cards:
+      - type: custom:dcc-gleisplan-karte
+  - title: CV-Tool
+    path: cv-tool
+    icon: mdi:cog
+    panel: true
+    cards:
+      - type: custom:dcc-cv-karte
+    type: panel
