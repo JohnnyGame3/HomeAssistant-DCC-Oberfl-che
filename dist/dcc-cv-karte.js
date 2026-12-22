@@ -106,7 +106,7 @@ const PROFILE = {
 const KARTE_STIL = `
   :host { display: block; height: 100%; --akzent: var(--primary-color, #03a9f4); --auf-akzent: var(--text-primary-color, #fff); }
   * { box-sizing: border-box; }
-  ha-card { display: block; height: 100%; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  ha-card { display: block; min-height: 100%; }
   button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   button:disabled { opacity: .4; cursor: default; }
   input, select { font: inherit; padding: 9px; border-radius: 8px; border: 1px solid var(--divider-color, #888);
