@@ -5,13 +5,13 @@
  *  - Profile: "Eigener ESP32-Decoder" (alle CVs aus der CV-Anleitung, mit Bereichen, Standardwerten und
  *    Berechnungshilfen) und "Allgemein (NMRA)" für andere Decoder. Dazu eine freie CV.
  *  - Kurze Adresse (CV1) und lange Adresse (CV17, CV18, CV29 Bit 5, in der richtigen Reihenfolge).
- *  - Lesen und Quittieren ist ohne Strommessung in der Zentrale nicht möglich. Die Karte merkt sich deshalb die
- *    zuletzt geschriebenen Werte je Adresse (nur in diesem Browser).
+ *  - Lesen und Quittieren geht nur auf dem Programmiergleis mit Strommessung (L298N). Die Zentrale meldet das
+ *    Ergebnis über "dcc/prog/status". Die Karte merkt sich außerdem die Werte je Adresse (nur in diesem Browser).
  *
  * Voraussetzung: MQTT-Integration, Topic-Basis "dcc", Zentrale mit der Firmware, die "dcc/prog/set" versteht.
  * Optionen: basis (Standard "dcc"), status_entity (Status-Sensor der Zentrale, Standard "sensor.dcc_zentrale_status")
  */
-const KARTEN_VERSION = 'v1 (CV-Karte)';
+const KARTEN_VERSION = 'v2 (CV-Karte, Lesen und Quittung)';
 console.info('%c DCC CV-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 const prozent = (v) => `${Math.round((v * 100) / 255)} % PWM`;
@@ -162,7 +162,6 @@ class DccCvKarte extends HTMLElement {
     this._modus = 0;
     this._profil = 'esp32';
     this._busy = false;
-    this._abstand = { pom: 400, svc: 1200 };       // Pause zwischen zwei Befehlen (ms), die Zentrale arbeitet sie nacheinander ab
     this._loksKey = '';
   }
 
@@ -273,6 +272,7 @@ class DccCvKarte extends HTMLElement {
     this._e.pom.classList.toggle('an', m === 0);
     this._e.svc.classList.toggle('an', m === 1);
     this._e.hinweis.classList.toggle('warn', m === 1);
+    this._bauListe();
     this._modusText();
     this._statusText('Wert eintragen und auf Senden tippen.');
   }
@@ -281,9 +281,9 @@ class DccCvKarte extends HTMLElement {
     const adr = this._ziel();
     this._e.hinweis.textContent = this._modus === 0
       ? (adr
-        ? `Betrieb (POM): Die Befehle gehen an Adresse ${adr}, die Lok steht auf dem Gleis. Lesen ist nicht möglich, ungültige Werte ignoriert der Decoder still.`
+        ? `Betrieb (POM): Die Befehle gehen an Adresse ${adr}, die Lok steht auf dem Gleis. Lesen geht nur am Programmiergleis, ungültige Werte ignoriert der Decoder still.`
         : 'Betrieb (POM): Bitte oben eine gültige Adresse wählen oder eintragen.')
-      : 'Programmiergleis (Service-Mode): Es gibt keine Adresse, JEDER Decoder am Gleis führt den Befehl aus. Nur diese eine Lok darf auf dem Gleis stehen, und der Strom sollte begrenzt sein. Die Zentrale kann keine Quittung des Decoders lesen.';
+      : 'Programmiergleis (Service-Mode): Es gibt keine Adresse, JEDER Decoder am Gleis führt den Befehl aus. Nur diese eine Lok darf auf dem Gleis stehen, und der Strom sollte begrenzt sein. Lesen und Quittung funktionieren nur, wenn in der Zentrale das Programmiergleis (L298N) aktiviert ist.';
   }
 
   _statusText(t) { this._e.status.textContent = t; }
@@ -332,6 +332,7 @@ class DccCvKarte extends HTMLElement {
       this._sende([{ aktion: 3, cv: c, wert: w }]);
     });
     ein.append(cv, wert, knopf);
+    this._leseKnopf(ein, () => parseInt(cv.value, 10), (w) => { wert.value = w; });
     z.append(ein, hint);
     d.appendChild(z);
     return d;
@@ -390,6 +391,7 @@ class DccCvKarte extends HTMLElement {
       checks.forEach(([, c]) => c.addEventListener('change', aktualisiere));
       knopf.addEventListener('click', () => this._sende([{ aktion: 3, cv: def.cv, wert: wert() }]));
       ein.append(anzeige, knopf);
+      this._leseKnopf(ein, () => def.cv, (w) => { checks.forEach(([bit, c]) => { c.checked = ((w >> bit) & 1) === 1; }); aktualisiere(); });
       ein.style.justifyContent = 'space-between';
       ein.style.alignItems = 'center';
       z.insertBefore(box, ein);
@@ -403,6 +405,7 @@ class DccCvKarte extends HTMLElement {
     const knopf = el('button', 'sende', 'Senden');
     knopf.disabled = true;
     ein.append(input, knopf);
+    if (def.cv != null) this._leseKnopf(ein, () => def.cv, (w) => { input.value = w; input.dispatchEvent(new Event('input')); });
     zeigeStandard();
     input.addEventListener('input', () => {
       const t = input.value.trim();
@@ -429,46 +432,76 @@ class DccCvKarte extends HTMLElement {
     return this._hass.callService('mqtt', 'publish', { topic, payload: String(payload) });
   }
 
-  // Befehle nacheinander an die Zentrale schicken (MQTT dcc/prog/set), mit Pause dazwischen
+  // Knopf "Lesen": nur im Modus Programmiergleis
+  _leseKnopf(ein, cvVon, setze) {
+    if (this._modus !== 1) return;
+    const knopf = el('button', null, 'Lesen');
+    knopf.addEventListener('click', async () => {
+      const cv = cvVon();
+      if (!(cv >= 1 && cv <= 1024)) { this._statusText('Bitte eine CV von 1 bis 1024 eintragen.'); return; }
+      const erg = await this._sende([{ aktion: 5, cv, wert: 0 }]);
+      if (erg && erg.ok) setze(Number(erg.wert));
+    });
+    ein.appendChild(knopf);
+  }
+
+  // Wartet auf die Rückmeldung der Zentrale (Sensor mit den Attributen aus dcc/prog/status)
+  async _ergebnis(id, ms) {
+    const ende = Date.now() + ms;
+    while (Date.now() < ende) {
+      for (const st of Object.values(this._hass.states)) {
+        const a = st.attributes;
+        if (a && a.dcc_prog === true && a.id === id) return a;
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    return null;
+  }
+
+  // Befehle nacheinander an die Zentrale schicken (MQTT dcc/prog/set) und auf die Antwort warten
   async _sende(befehle) {
-    if (this._busy) return;
-    if (!this._online) { this._statusText('Die Zentrale ist offline, es wurde nichts gesendet.'); return; }
+    if (this._busy) return null;
+    if (!this._online) { this._statusText('Die Zentrale ist offline, es wurde nichts gesendet.'); return null; }
     let adr = this._ziel();
-    if (this._modus === 0 && !adr) { this._statusText('Bitte oben eine gültige Adresse wählen oder eintragen.'); return; }
+    if (this._modus === 0 && !adr) { this._statusText('Bitte oben eine gültige Adresse wählen oder eintragen.'); return null; }
     if (this._modus === 1) adr = adr || 1;                       // im Service-Mode wird die Adresse nicht benutzt
     this._busy = true;
-    for (const k of this._e.liste.querySelectorAll('button')) k.disabled = true;
+    const knoepfe = [...this._e.liste.querySelectorAll('button')].map((k) => [k, k.disabled]);
+    for (const [k] of knoepfe) k.disabled = true;
+    let erg = null;
+    let gelesen = false;
     try {
       for (const b of befehle) {
+        gelesen = b.aktion === 5;
+        const id = 1 + Math.floor(Math.random() * 1e9);
+        this._statusText(gelesen ? `Lese CV${b.cv} …` : 'Sende …');
         await this._pub(`${this._cfg.basis}/prog/set`, JSON.stringify({
-          aktion: b.aktion, modus: this._modus, lok: adr, cv: b.cv, wert: b.wert,
+          id, aktion: b.aktion, modus: this._modus, lok: adr, cv: b.cv, wert: b.wert,
         }));
+        erg = await this._ergebnis(id, 20000);
+        if (!erg) { this._statusText('Keine Rückmeldung von der Zentrale.'); break; }
+        const was = b.aktion === 4 ? `Lange Adresse ${b.wert}` : (gelesen ? `CV${b.cv}${erg.ok ? ' = ' + erg.wert : ''}` : `CV${b.cv} = ${b.wert}`);
+        this._statusText(`${was}: ${erg.text}`);
+        if (!erg.ok) break;
         if (b.aktion === 4) {
           this._cvMerke(adr, 17, 192 + (b.wert >> 8));
           this._cvMerke(adr, 18, b.wert & 255);
-        } else if (b.aktion === 1) {
-          this._cvMerke(adr, 1, b.wert);
         } else {
-          this._cvMerke(adr, b.cv, b.wert);
+          this._cvMerke(adr, b.aktion === 1 ? 1 : b.cv, gelesen ? erg.wert : b.wert);
         }
-        const faktor = b.aktion === 4 ? 3 : (b.aktion === 1 ? 2 : 1);
-        const wo = this._modus ? 'Programmiergleis' : `Betrieb, Adresse ${adr}`;
-        this._statusText(b.aktion === 4
-          ? `Gesendet: lange Adresse ${b.wert} (CV17 = ${192 + (b.wert >> 8)}, CV18 = ${b.wert & 255}, CV29 Bit 5) (${wo}). Eine Bestätigung gibt es nicht.`
-          : `Gesendet: CV${b.cv} = ${b.wert} (${wo}). Eine Bestätigung gibt es nicht, prüfe die Wirkung an der Lok.`);
-        await new Promise((r) => setTimeout(r, (this._modus ? this._abstand.svc : this._abstand.pom) * faktor));
       }
       const adressbefehl = befehle.find((b) => b.aktion === 1 || b.aktion === 4);
-      if (adressbefehl && this._modus === 0) {
-        const neu = adressbefehl.wert;
-        this._statusText(`Adresse gesendet. Die Lok hört jetzt auf Adresse ${neu}: lege sie in der Lok-Karte mit dieser Adresse neu an und lösche die alte.`);
+      if (erg && erg.ok && adressbefehl && this._modus === 0) {
+        this._statusText(`Adresse gesendet. Die Lok hört jetzt auf Adresse ${adressbefehl.wert}: lege sie in der Lok-Karte mit dieser Adresse neu an und lösche die alte.`);
       }
     } catch (err) {
       this._statusText('Senden fehlgeschlagen: ' + (err && err.message ? err.message : err));
     } finally {
       this._busy = false;
-      this._bauListe();
+      if (gelesen) for (const [k, war] of knoepfe) k.disabled = war;
+      else this._bauListe();
     }
+    return erg;
   }
 }
 

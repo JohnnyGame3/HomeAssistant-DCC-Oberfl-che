@@ -776,7 +776,7 @@ class DccLokKarte extends HTMLElement {
     return liste;
   }
 
-  // Konfiguration, die die Zentrale und die Karte lesen (klein halten: die Zentrale puffert max. 2 KB)
+  // Konfiguration, die die Zentrale und die Karte lesen (klein halten: die Zentrale puffert max. 4 KB)
   _infoPayload(cfg) {
     const o = { dcc_info: true, adr: cfg.adr, name: cfg.name, stufen: cfg.stufen, f: cfg.f };
     if (cfg.img) o.img = cfg.img;
@@ -820,14 +820,14 @@ class DccLokKarte extends HTMLElement {
   _naechsteFnr() {
     const benutzt = [...this._e.fListe.querySelectorAll('.nr')].map((i) => Number(i.value));
     let n = 0;
-    while (benutzt.includes(n) && n < 32) n++;
+    while (benutzt.includes(n) && n < 68) n++;
     return n;
   }
 
   _addFunktionsZeile(nr, name, typ, icon) {
     const row = el('div', 'frow');
     row.innerHTML = `
-      <input class="nr" type="number" min="0" max="32" inputmode="numeric" placeholder="F">
+      <input class="nr" type="number" min="0" max="68" inputmode="numeric" placeholder="F">
       <input class="nm" placeholder="Name (z. B. Licht)">
       <button type="button" class="x" title="Entfernen">✕</button>
       <div class="sub">
@@ -857,7 +857,7 @@ class DccLokKarte extends HTMLElement {
     const gesehen = new Set();
     for (const row of e.fListe.children) {
       const nr = parseInt(row.querySelector('.nr').value, 10);
-      if (!(nr >= 0 && nr <= 32) || gesehen.has(nr)) continue;
+      if (!(nr >= 0 && nr <= 68) || gesehen.has(nr)) continue;
       gesehen.add(nr);
       const nm = row.querySelector('.nm').value.trim() || `F${nr}`;
       const eintrag = [nr, nm, parseInt(row.querySelector('.ty').value, 10)];
