@@ -14,7 +14,7 @@
  * Optionen: basis (Standard "dcc"), farbe (Akzentfarbe, Standard: Primärfarbe deines Themes), breit_ab (Breite in px für 2 Loks,
  *           Standard 680), status_entity (Status-Sensor der Zentrale, Standard "sensor.dcc_zentrale_status")
  */
-const KARTEN_VERSION = 'v12';
+const KARTEN_VERSION = 'v13';
 console.info('%c DCC Lok-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 // Symbole für die Funktionstasten (Material Design Icons, in Home Assistant enthalten)
@@ -122,6 +122,9 @@ const DCC_STIL = `
   .rich, .stop { height: 40px; padding: 0; border-radius: 8px; border: 1px solid var(--divider-color, #888); background: none; font-weight: 600; flex: 0 0 auto; }
   .rich { width: 42px; }
   .rich.an { background: var(--akzent); border-color: transparent; color: var(--auf-akzent); }
+  .funkBtn { display: block; margin: 2px auto 0; padding: 2px 12px; border-radius: 8px; border: 1px solid var(--divider-color, #888); background: none; font-size: .75em; }
+  .funkBtn.an { background: var(--akzent); border-color: transparent; color: var(--auf-akzent); font-weight: 600; }
+  .panel.gesperrt .funkBtn { pointer-events: none; opacity: .4; }
   .stop { width: 62px; border-color: #e53935; color: #e53935; letter-spacing: .5px; }
   .pleer { display: none; width: 100%; background: none; border: none; padding: 40px 10px; text-align: center; color: var(--secondary-text-color); }
   .panel.leer .pbody { display: none; }
@@ -352,6 +355,7 @@ class DccLokKarte extends HTMLElement {
             <button class="pfeil r" title="nächste Lok">›</button>
           </div>
           <span class="pname"></span>
+          <button class="funkBtn" title="Funk im Lok-Decoder einschalten (CV98, 10 Minuten)">📶 Funk</button>
         </div>
         <div class="fahrt">
           <button class="rich rueck" title="rückwärts">◀</button>
@@ -377,6 +381,8 @@ class DccLokKarte extends HTMLElement {
     p.rueck.addEventListener('click', () => this._richtung(i, 'reverse'));
     q('.pleer').addEventListener('click', () => this._oeffneWaehler(i));
     q('.stop').addEventListener('click', () => this._sendeSpeed(i, 0, true));
+    p.funkBtn = q('.funkBtn');
+    p.funkBtn.addEventListener('click', () => this._funkEin(i));
     q('.plus').addEventListener('click', () => this._stufe(i, 1));
     q('.minus').addEventListener('click', () => this._stufe(i, -1));
 
@@ -643,6 +649,7 @@ class DccLokKarte extends HTMLElement {
       const l = this._loke(this._pan[i]);
       p.el.classList.toggle('gesperrt', !this._online);
       if (!l) continue;
+      this._zeigeFunk(i);
       const st = this._zust[l.adr];
       const speed = st ? Number(st.state) : 0;
       const vor = st ? Number(st.attributes.richtung) === 1 : true;
@@ -666,6 +673,44 @@ class DccLokKarte extends HTMLElement {
     const adr = this._pan[i];
     if (adr == null || !this._online) return;
     this._pub(`${this._cfg.basis}/lok/${adr}${rest}`, payload);
+  }
+
+  // Funk im Decoder einschalten: Die Zentrale schreibt CV98 über das Gleis und liest zur Kontrolle CV1 per Funk
+  async _funkEin(i) {
+    const adr = this._pan[i];
+    if (adr == null || !this._online || this._funkLaeuft) return;
+    this._funkLaeuft = adr;
+    this._funkBis = this._funkBis || {};
+    delete this._funkBis[adr];
+    this._zeigeFunk(i);
+    let ok = false;
+    try {
+      const id = 1 + Math.floor(Math.random() * 1e9);
+      await this._pub(`${this._cfg.basis}/prog/set`, JSON.stringify({ id, aktion: 5, modus: 4, lok: adr, cv: 1, wert: 0 }));
+      const ende = Date.now() + 15000;
+      let erg = null;
+      while (!erg && Date.now() < ende) {
+        erg = Object.values(this._hass.states).map((s) => s.attributes).find((a) => a && a.dcc_prog === true && a.id === id);
+        if (!erg) await new Promise((r) => setTimeout(r, 200));
+      }
+      ok = !!(erg && erg.ok);
+    } catch (_) { /* ok bleibt false */ }
+    this._funkLaeuft = null;
+    if (ok) this._funkBis[adr] = Date.now() + 10 * 60 * 1000;
+    for (let k = 0; k < 2; k++) this._zeigeFunk(k);
+    if (!ok && this._pan[i] === adr) {
+      this._p[i].funkBtn.textContent = 'keine Antwort';
+      setTimeout(() => this._zeigeFunk(i), 3000);
+    }
+  }
+
+  _zeigeFunk(i) {
+    const b = this._p[i].funkBtn;
+    const adr = this._pan[i];
+    const laeuft = adr != null && this._funkLaeuft === adr;
+    const an = !!(this._funkBis && this._funkBis[adr] > Date.now());
+    b.classList.toggle('an', an);
+    b.textContent = laeuft ? '📶 …' : (an ? '📶 Funk an' : '📶 Funk');
   }
 
   _richtung(i, r) {

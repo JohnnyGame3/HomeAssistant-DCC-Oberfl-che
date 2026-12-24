@@ -11,7 +11,7 @@
  * Voraussetzung: MQTT-Integration, Topic-Basis "dcc", Zentrale mit der Firmware, die "dcc/prog/set" versteht.
  * Optionen: basis (Standard "dcc"), status_entity (Status-Sensor der Zentrale, Standard "sensor.dcc_zentrale_status")
  */
-const KARTEN_VERSION = 'v4 (CVs per Funk lesen und schreiben)';
+const KARTEN_VERSION = 'v5 (Funk einschalten)';
 console.info('%c DCC CV-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 const prozent = (v) => `${Math.round((v * 100) / 255)} % PWM`;
@@ -130,6 +130,7 @@ const KARTE_STIL = `
   .titel { font-weight: 600; font-size: 1.1em; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: #43a047; }
   .dot.aus { background: #e53935; }
+  #funkEin { margin-left: auto; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--akzent); color: var(--akzent); background: none; font-weight: 600; font-size: .88em; }
   .reihe { display: flex; gap: 8px; margin-bottom: 8px; }
   .reihe > * { flex: 1; min-width: 0; }
   label.kl { display: block; font-size: .78em; color: var(--secondary-text-color); margin: 2px 0 3px; }
@@ -200,7 +201,7 @@ class DccCvKarte extends HTMLElement {
       <style>${KARTE_STIL}</style>
       <ha-card>
         <div class="app">
-          <div class="top"><span class="titel">CV programmieren</span><span id="dot" class="dot"></span></div>
+          <div class="top"><span class="titel">CV programmieren</span><span id="dot" class="dot"></span><button id="funkEin" title="Funk im Decoder einschalten und per Funk programmieren">📶 Funk einschalten</button></div>
           <div id="offline" class="offline">Zentrale offline: Es kann nichts gesendet werden.</div>
           <div class="reihe">
             <div><label class="kl">Decoder-Profil</label><select id="profil">${profile}</select></div>
@@ -226,7 +227,7 @@ class DccCvKarte extends HTMLElement {
       </ha-card>`;
     const q = (id) => this.shadowRoot.getElementById(id);
     this._e = {};
-    ['dot', 'offline', 'profil', 'lok', 'freiZeile', 'adrFrei', 'pom', 'svc', 'funk', 'funkKnoepfe', 'alleLesen', 'alleSchreiben', 'hinweis', 'liste', 'status']
+    ['dot', 'offline', 'profil', 'lok', 'freiZeile', 'adrFrei', 'pom', 'svc', 'funk', 'funkEin', 'funkKnoepfe', 'alleLesen', 'alleSchreiben', 'hinweis', 'liste', 'status']
       .forEach((id) => (this._e[id] = q(id)));
     const e = this._e;
 
@@ -239,6 +240,7 @@ class DccCvKarte extends HTMLElement {
     e.pom.addEventListener('click', () => this._modusSetzen(0));
     e.svc.addEventListener('click', () => this._modusSetzen(1));
     e.funk.addEventListener('click', () => this._modusSetzen(4));
+    e.funkEin.addEventListener('click', () => this._funkEinschalten());
     e.alleLesen.addEventListener('click', () => this._sende([{ aktion: 6, cv: 0, wert: 0 }]));
     e.alleSchreiben.addEventListener('click', () => this._geaenderteSchreiben());
     e.adrFrei.value = this._lies('frei') || '';
@@ -507,6 +509,15 @@ class DccCvKarte extends HTMLElement {
   // ---------------------------------------------------------------- Senden
   _pub(topic, payload) {
     return this._hass.callService('mqtt', 'publish', { topic, payload: String(payload) });
+  }
+
+  // Oberer Knopf: auf "Per Funk" wechseln, Funk im Decoder einschalten (CV98 macht die Zentrale) und CV1 zur Kontrolle lesen
+  async _funkEinschalten() {
+    if (this._busy) return;
+    if (this._profil !== 'esp32') { this._profil = 'esp32'; this._e.profil.value = 'esp32'; this._schreibe('profil', 'esp32'); }
+    this._modusSetzen(4);
+    const erg = await this._sende([{ aktion: 5, cv: 1, wert: 0 }]);
+    if (erg && erg.ok) this._statusText('Funk ist an. Du kannst jetzt per Funk lesen und schreiben (10 Minuten ab der letzten Anfrage).');
   }
 
   // Alle Felder, die vom zuletzt bekannten Wert abweichen, in einem Auftrag schreiben
