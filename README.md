@@ -110,7 +110,25 @@ Profile: „Eigener ESP32-Decoder“ und „Allgemein (NMRA)“, dazu eine freie
 | 17 / 18 | Lange Adresse | 192 / 0 |
 | 29 | Konfiguration (Richtung, Fahrstufen, Analog, lange Adresse) | 6 |
 | 50–55 | Servos (Positionen, Tempo, Abschaltzeit) | siehe Karte |
+| 60 | Funk: 0 = aus, 1 = zusätzlich zum Gleis, 2 = auch ohne DCC | 0 |
+| 61 | Funkkanal 1–13, wie in der Zentrale (wirkt nach Neustart) | 1 |
+| 70–79 | Funktion je Ausgang | siehe unten |
 | 99 | Wert 42 = Firmware-Update per WLAN | |
+
+### Ausgänge zuordnen
+
+Im Profil „Eigener ESP32-Decoder“ gibt es die Gruppe **Ausgänge**. Je Ausgang Funktion (F0–F28 oder unbenutzt) und Richtung wählen, dann **Senden**. Die Karte rechnet den CV-Wert selbst aus (Funktion, +32 nur vorwärts, +64 nur rückwärts, 255 unbenutzt).
+
+| CV | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Ausgang | LV | LH | LZ | ZF1 | ZF2 | ZF3 | ZF4 | GP8 | GP9 | GP10 |
+| Standard | 32 | 64 | 0 | 1 | 2 | 3 | 255 | 255 | 255 | 255 |
+
+Bei Loks mit Servos ist der Standard für CV74/75 = 255 und für CV78/79 = 2/3. Die Karte zeigt die allgemeinen Standardwerte, nicht den aktuellen Stand der Lok (außer nach „Lesen“ oder eigenem Schreiben). Die Decoder-Firmware muss Version 1.1 (CV7 = 11) oder neuer sein.
+
+### Funk einstellen
+
+Gruppe **Funk**: CV60 wählt die Betriebsart, CV61 den Kanal. Zusätzlich muss in der Zentrale „Funk an Decoder“ eingeschaltet sein.
 
 ## MQTT-Topics
 

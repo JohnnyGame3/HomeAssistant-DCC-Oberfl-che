@@ -11,7 +11,7 @@
  * Voraussetzung: MQTT-Integration, Topic-Basis "dcc", Zentrale mit der Firmware, die "dcc/prog/set" versteht.
  * Optionen: basis (Standard "dcc"), status_entity (Status-Sensor der Zentrale, Standard "sensor.dcc_zentrale_status")
  */
-const KARTEN_VERSION = 'v2 (CV-Karte, Lesen und Quittung)';
+const KARTEN_VERSION = 'v3 (CV-Karte, Ausgänge und Funk)';
 console.info('%c DCC CV-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 const prozent = (v) => `${Math.round((v * 100) / 255)} % PWM`;
@@ -28,6 +28,12 @@ const CV29_BITS = [
   [2, 'Analogbetrieb erlaubt'],
   [5, 'Lange Adresse (CV17/18) statt kurzer (CV1)'],
 ];
+
+// Ausgänge des eigenen Decoders: CV70..79. Wert = Funktion 0..28, +32 nur vorwärts, +64 nur rückwärts, 255 = unbenutzt
+const AUSGAENGE = [
+  ['LV (Licht vorne)', 32], ['LH (Licht hinten)', 64], ['LZ (Zusatzlicht)', 0], ['ZF1', 1], ['ZF2', 2], ['ZF3', 3],
+  ['ZF4', 255], ['GP8', 255], ['GP9 / Servo 1', 255], ['GP10 / Servo 2', 255],
+].map(([name, std], i) => ({ cv: 70 + i, name, std, min: 0, max: 255, ausgang: true }));
 
 const PROFILE = {
   esp32: {
@@ -58,11 +64,19 @@ const PROFILE = {
         { cv: 11, name: 'Signalverlust-Zeit (Sekunden)', min: 0, max: 255, std: 2,
           info: (v) => (v === 0 ? 'Lok bremst nicht ab' : `bremst nach ${v} s ohne Signal`) },
       ] },
+      { titel: 'Ausgänge (welche Taste schaltet was)', cvs: AUSGAENGE },
+      { titel: 'Funk (drahtlose Übertragung)', cvs: [
+        { cv: 60, name: 'Funk', min: 0, max: 2, std: 0,
+          auswahl: [[0, 'Aus'], [1, 'Zusätzlich zum DCC-Gleis'], [2, 'Auch ohne DCC (z. B. Gleichspannung)']],
+          hinweis: 'Zum Einschalten am Gleis programmieren. Bei 2 fährt die Lok nicht analog.' },
+        { cv: 61, name: 'Funkkanal (WLAN)', min: 1, max: 13, std: 1,
+          info: (v) => `Kanal ${v}, muss zur Zentrale passen, wirkt nach einem Neustart` },
+      ] },
       { titel: 'Servos (nur mit SERVOS = true)', cvs: [
-        { cv: 50, name: 'Servo 1: Position bei F2 aus', min: 50, max: 250, std: 200, info: (v) => `${(v / 100).toFixed(2)} ms Impulsbreite` },
-        { cv: 51, name: 'Servo 1: Position bei F2 an', min: 50, max: 250, std: 100, info: (v) => `${(v / 100).toFixed(2)} ms Impulsbreite` },
-        { cv: 52, name: 'Servo 2: Position bei F3 aus', min: 50, max: 250, std: 100, info: (v) => `${(v / 100).toFixed(2)} ms Impulsbreite` },
-        { cv: 53, name: 'Servo 2: Position bei F3 an', min: 50, max: 250, std: 200, info: (v) => `${(v / 100).toFixed(2)} ms Impulsbreite` },
+        { cv: 50, name: 'Servo 1: Position aus', min: 50, max: 250, std: 200, info: (v) => `${(v / 100).toFixed(2)} ms Impulsbreite` },
+        { cv: 51, name: 'Servo 1: Position an', min: 50, max: 250, std: 100, info: (v) => `${(v / 100).toFixed(2)} ms Impulsbreite` },
+        { cv: 52, name: 'Servo 2: Position aus', min: 50, max: 250, std: 100, info: (v) => `${(v / 100).toFixed(2)} ms Impulsbreite` },
+        { cv: 53, name: 'Servo 2: Position an', min: 50, max: 250, std: 200, info: (v) => `${(v / 100).toFixed(2)} ms Impulsbreite` },
         { cv: 54, name: 'Servo-Tempo', min: 0, max: 255, std: 15,
           info: (v) => (v === 0 ? 'sofort' : `${((1000 / v) * 0.02).toFixed(1)} s für 1000 µs Weg`) },
         { cv: 55, name: 'Servo-Signal abschalten nach', min: 0, max: 255, std: 10,
@@ -396,6 +410,48 @@ class DccCvKarte extends HTMLElement {
       ein.style.alignItems = 'center';
       z.insertBefore(box, ein);
       aktualisiere();
+      return z;
+    }
+
+    // Ausgang: Funktion und Fahrtrichtung auswählen; CV60: Auswahlliste
+    if (def.ausgang || def.auswahl) {
+      const start = zuletzt != null ? zuletzt : def.std;
+      const liste = (eintraege) => {
+        const s = el('select');
+        for (const [v, t] of eintraege) s.appendChild(Object.assign(el('option'), { value: String(v), textContent: t }));
+        s.style.flex = '1';
+        s.style.minWidth = '0';
+        return s;
+      };
+      const fkt = def.ausgang
+        ? liste([[255, 'unbenutzt'], ...Array.from({ length: 29 }, (_, n) => [n, 'F' + n])])
+        : liste(def.auswahl);
+      const richtung = def.ausgang ? liste([[0, 'immer'], [32, 'nur vorwärts'], [64, 'nur rückwärts']]) : null;
+      const wert = () => {
+        const f = Number(fkt.value);
+        return richtung && f !== 255 ? f + Number(richtung.value) : f;
+      };
+      const zeige = () => {
+        if (richtung) richtung.disabled = fkt.value === '255';
+        hint.textContent = `CV${def.cv} = ${wert()}` + (zuletzt != null ? `, zuletzt von hier geschrieben: ${zuletzt}` : (def.hinweis ? `. ${def.hinweis}` : ''));
+      };
+      const setze = (w) => {
+        if (richtung) {
+          fkt.value = String(w === 255 ? 255 : w & 31);
+          richtung.value = String(w === 255 ? 0 : w & 96);
+        } else fkt.value = String(w);
+        zeige();
+      };
+      const knopf = el('button', 'sende', 'Senden');
+      knopf.addEventListener('click', () => {
+        if (fkt.selectedIndex < 0 || (richtung && richtung.selectedIndex < 0)) return;
+        this._sende([{ aktion: 3, cv: def.cv, wert: wert() }]);
+      });
+      ein.append(fkt, ...(richtung ? [richtung] : []), knopf);
+      this._leseKnopf(ein, () => def.cv, setze);
+      fkt.addEventListener('change', zeige);
+      if (richtung) richtung.addEventListener('change', zeige);
+      setze(start);
       return z;
     }
 
