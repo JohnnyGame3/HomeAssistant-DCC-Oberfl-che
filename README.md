@@ -15,6 +15,7 @@ Fahren, Weichen und Signale schalten und Decoder programmieren, alles über MQTT
 - [CV-Karte](#cv-karte)
 - [MQTT-Topics](#mqtt-topics)
 - [Fehlersuche](#fehlersuche)
+- [Zugehörige Projekte](#zugehörige-projekte)
 
 ## Voraussetzungen
 
@@ -164,3 +165,9 @@ Gruppe **Funk**: CV60 wählt die Betriebsart, CV61 den Kanal. Zusätzlich muss i
 | Zentrale „offline“ | WLAN und MQTT-Zugangsdaten der Zentrale |
 | CV-Karte meldet „Keine Rückmeldung“ | Firmware der Zentrale aktuell? |
 | „Lesen geht nur …“ | Programmiergleis an der Zentrale angeschlossen und aktiviert? |
+
+## Zugehörige Projekte
+
+- [LGB-DCC-Lok-Decoder](https://github.com/johnnygame3/LGB-DCC-Lok-Decoder): Lokdecoder mit ESP32-S3
+- [LGB-DCC-Zentrale](https://github.com/johnnygame3/LGB-DCC-Zentrale): DCC-Zentrale mit ESP32-S3
+- [LGB-DCC-Steuereinheit](https://github.com/johnnygame3/LGB-DCC-Steuereinheit): Handregler mit Display, per ESP-NOW

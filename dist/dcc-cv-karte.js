@@ -11,7 +11,7 @@
  * Voraussetzung: MQTT-Integration, Topic-Basis "dcc", Zentrale mit der Firmware, die "dcc/prog/set" versteht.
  * Optionen: basis (Standard "dcc"), status_entity (Status-Sensor der Zentrale, Standard "sensor.dcc_zentrale_status")
  */
-const KARTEN_VERSION = 'v6 (Funk-Knopf bei Per Funk, CV98)';
+const KARTEN_VERSION = 'v7 (Adressänderung wird in HA übernommen)';
 console.info('%c DCC CV-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 const prozent = (v) => `${Math.round((v * 100) / 255)} % PWM`;
@@ -258,6 +258,16 @@ class DccCvKarte extends HTMLElement {
     for (const st of Object.values(this._hass.states)) {
       const a = st.attributes;
       if (a && a.dcc_info === true) loks.push({ adr: Number(a.adr), name: String(a.name) });
+    }
+    // Nach einer Adressänderung melden die Zustände kurz noch den alten Stand
+    const u = this._umzug;
+    if (u) {
+      const alteWeg = !loks.some((l) => l.adr === u.alt);
+      if ((alteWeg && loks.some((l) => l.adr === u.neu)) || Date.now() > u.bis) this._umzug = null;
+      else {
+        for (let i = loks.length - 1; i >= 0; i--) if (loks[i].adr === u.alt || loks[i].adr === u.neu) loks.splice(i, 1);
+        loks.push({ adr: u.neu, name: u.name });
+      }
     }
     loks.sort((x, y) => x.adr - y.adr);
     const key = JSON.stringify(loks);
@@ -573,6 +583,63 @@ class DccCvKarte extends HTMLElement {
   }
 
   // Befehle nacheinander an die Zentrale schicken (MQTT dcc/prog/set) und auf die Antwort warten
+  // Wurde die Adresse im Decoder geändert, die Lok in Home Assistant mitziehen und oben auswählen
+  async _adresseUebernehmen(befehle, alt) {
+    const ADR_CVS = [1, 17, 18, 29];
+    const cache = this._cvLies(alt);
+    let neu = null;
+    for (const b of befehle) {
+      if (b.aktion === 1) { neu = b.wert; cache[1] = b.wert; if (cache[29] != null) cache[29] &= ~32; }
+      else if (b.aktion === 4) { neu = b.wert; cache[17] = 192 + (b.wert >> 8); cache[18] = b.wert & 255; if (cache[29] != null) cache[29] |= 32; }
+      else if ((b.aktion === 3 && ADR_CVS.includes(b.cv)) || (b.aktion === 7 && ADR_CVS.some((c) => c in b.cvs))) {
+        if (cache[29] == null) continue;           // unbekannt, ob kurze oder lange Adresse gilt
+        if (!(cache[29] & 32)) neu = cache[1] ?? null;
+        else if (cache[17] != null && cache[18] != null) neu = ((cache[17] - 192) << 8) | cache[18];
+      }
+    }
+    if (!(neu >= 1 && neu <= 10239) || neu === alt) return;
+
+    const infos = Object.values(this._hass.states).map((s) => s.attributes).filter((a) => a && a.dcc_info === true);
+    const info = infos.find((a) => Number(a.adr) === alt);
+    if (!info) return;                             // keine angelegte Lok mit der alten Adresse
+    if (infos.some((a) => Number(a.adr) === neu)) {
+      this._statusText(`Adresse ${neu} ist in Home Assistant schon vergeben. Die Lok "${info.name}" wurde nicht geändert.`);
+      return;
+    }
+    // Am Programmiergleis kann auch ein anderer Decoder stehen als die oben gewählte Lok
+    if (this._modus === 1 && !confirm(`Auch die Lok "${info.name}" in Home Assistant von Adresse ${alt} auf ${neu} ändern?`)) return;
+
+    const lokKarte = customElements.get('dcc-lok-karte');
+    if (!lokKarte) { this._statusText('Die Lok-Karte ist nicht geladen, bitte die Adresse dort ändern.'); return; }
+    const ich = { _cfg: this._cfg };
+    const eintraege = (cfg) => lokKarte.prototype._entitaeten.call(ich, cfg);
+    const basis = this._cfg.basis;
+    const retained = (topic, payload) => this._hass.callService('mqtt', 'publish', { topic, payload, retain: true });
+    const alteLok = { adr: alt, name: String(info.name), stufen: Number(info.stufen), f: info.f || [], img: info.img || '' };
+    const neueLok = Object.assign({}, alteLok, { adr: neu });
+
+    await this._pub(`${basis}/lok/${alt}/speed/set`, '0');
+    for (const x of eintraege(alteLok)) await retained(x.topic, '');
+    await retained(`${basis}/lok/${alt}/info`, '');
+    for (const x of eintraege(neueLok)) await retained(x.topic, JSON.stringify(x.payload));
+    await retained(`${basis}/lok/${neu}/info`, lokKarte.prototype._infoPayload.call(ich, neueLok));
+
+    // Gemerkte CV-Werte und Auswahl mitnehmen
+    try {
+      window.localStorage.setItem('dcc_cv_' + neu, JSON.stringify(cache));
+      window.localStorage.removeItem('dcc_cv_' + alt);
+      for (const k of ['dcc_lok_karte_p0', 'dcc_lok_karte_p1']) {
+        if (Number(window.localStorage.getItem(k)) === alt) window.localStorage.setItem(k, String(neu));
+      }
+    } catch (_) { /* ignorieren */ }
+    this._umzug = { alt, neu, name: neueLok.name, bis: Date.now() + 15000 };
+    this._loks = this._loks.filter((l) => l.adr !== alt && l.adr !== neu).concat({ adr: neu, name: neueLok.name }).sort((x, y) => x.adr - y.adr);
+    this._loksKey = JSON.stringify(this._loks);
+    this._schreibe('lok', neu);
+    this._baueLokListe();
+    this._statusText(`Lok "${neueLok.name}" hat jetzt auch in Home Assistant die Adresse ${neu} und ist oben ausgewählt.`);
+  }
+
   async _sende(befehle) {
     if (this._busy) return null;
     if (!this._online) { this._statusText('Die Zentrale ist offline, es wurde nichts gesendet.'); return null; }
@@ -609,10 +676,7 @@ class DccCvKarte extends HTMLElement {
           this._cvMerke(adr, b.aktion === 1 ? 1 : b.cv, gelesen ? erg.wert : b.wert);
         }
       }
-      const adressbefehl = befehle.find((b) => b.aktion === 1 || b.aktion === 4);
-      if (erg && erg.ok && adressbefehl && this._modus === 0) {
-        this._statusText(`Adresse gesendet. Die Lok hört jetzt auf Adresse ${adressbefehl.wert}: lege sie in der Lok-Karte mit dieser Adresse neu an und lösche die alte.`);
-      }
+      if (erg && erg.ok) await this._adresseUebernehmen(befehle, adr);
     } catch (err) {
       this._statusText('Senden fehlgeschlagen: ' + (err && err.message ? err.message : err));
     } finally {
