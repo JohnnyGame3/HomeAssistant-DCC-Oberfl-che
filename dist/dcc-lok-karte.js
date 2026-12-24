@@ -14,7 +14,7 @@
  * Optionen: basis (Standard "dcc"), farbe (Akzentfarbe, Standard: Primärfarbe deines Themes), breit_ab (Breite in px für 2 Loks,
  *           Standard 680), status_entity (Status-Sensor der Zentrale, Standard "sensor.dcc_zentrale_status")
  */
-const KARTEN_VERSION = 'v11';
+const KARTEN_VERSION = 'v12';
 console.info('%c DCC Lok-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 // Symbole für die Funktionstasten (Material Design Icons, in Home Assistant enthalten)
@@ -283,7 +283,7 @@ class DccLokKarte extends HTMLElement {
           <label>Name</label><input id="fName" placeholder="z. B. Stainz">
           <label>Adresse (1-127 kurz, 128-10239 lang)</label><input id="fAdr" type="number" min="1" max="10239" inputmode="numeric">
           <label>Fahrstufen</label>
-          <select id="fStufen"><option value="126">126</option><option value="28">28</option></select>
+          <select id="fStufen"><option value="126">126</option><option value="28">28</option><option value="14">14</option></select>
           <label>Bild (Adresse, z. B. /local/loks/stainz.png), leer = Symbol</label><input id="fImg" placeholder="/local/loks/stainz.png">
           <label>Funktionen</label>
           <div id="fListe"></div>
@@ -404,7 +404,7 @@ class DccLokKarte extends HTMLElement {
       if (!a) continue;
       if (a.dcc_info === true) {
         loks.push({
-          adr: Number(a.adr), name: String(a.name), stufen: Number(a.stufen) >= 126 ? 126 : 28,
+          adr: Number(a.adr), name: String(a.name), stufen: Number(a.stufen) >= 126 ? 126 : (Number(a.stufen) === 14 ? 14 : 28),
           f: a.f || [], img: a.img ? String(a.img) : '',
           });
       } else if (a.dcc_lok !== undefined) {

@@ -80,7 +80,7 @@ Die Karte legt die Geräte per MQTT-Discovery an. Die Lok-Konfiguration liegt al
 
 | Adresse | Ausgang |
 |---|---|
-| 1–127 | DCC-Zubehördecoder am Gleis |
+| 1–128 und 133–2044 | DCC-Zubehördecoder am Gleis |
 | 129–132 | vier Ausgänge direkt an der Zentrale |
 
 Der Plan wird unter `dcc/gleisplan` im Broker gespeichert.
@@ -108,7 +108,7 @@ Profile: „Eigener ESP32-Decoder“ und „Allgemein (NMRA)“, dazu eine freie
 | 9 | Motor-PWM-Frequenz | 200 |
 | 11 | Signalverlust-Zeit in Sekunden | 2 |
 | 17 / 18 | Lange Adresse | 192 / 0 |
-| 29 | Konfiguration (Richtung, Fahrstufen, Analog, lange Adresse) | 6 |
+| 29 | Konfiguration (Richtung, Fahrstufen, Analog, lange Adresse). Für 14 Fahrstufen: Bit 1 aus (Wert 4), in der Lok-Karte ebenfalls 14 wählen | 6 |
 | 50–55 | Servos (Positionen, Tempo, Abschaltzeit) | siehe Karte |
 | 60 | Funk: 0 = aus, 1 = zusätzlich zum Gleis, 2 = auch ohne DCC | 0 |
 | 61 | Funkkanal 1–13, wie in der Zentrale (wirkt nach Neustart) | 1 |
@@ -139,7 +139,9 @@ Gruppe **Funk**: CV60 wählt die Betriebsart, CV61 den Kanal. Zusätzlich muss i
 | `dcc/lok/<adr>/speed/set`, `richtung/set`, `fan/set` | Fahren |
 | `dcc/lok/<adr>/f/<n>/set` und `/press` | Funktion schalten bzw. tasten |
 | `dcc/lok/<adr>/nothalt`, `dcc/nothalt_alle` | Nothalt |
+| `dcc/prog/set` (`modus` 4) | CVs eigener Decoder per Funk lesen und schreiben (CV-Karte: "Per Funk") |
 | `dcc/weiche/<adr>/set` | Weiche oder Signal (`ON` / `OFF`) |
+| `dcc/signal/<adr>/set` | Signalbegriff `0`–`255` (erweiterter Zubehördecoder) |
 | `dcc/prog/set` | Programmierauftrag (JSON) |
 | `dcc/funk/set` | Funk an Decoder |
 

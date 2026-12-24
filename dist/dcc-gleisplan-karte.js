@@ -3,7 +3,7 @@
  * und im Betrieb per Klick schalten.
  *
  * Außerdem lassen sich Signale setzen (Hauptsignal 1 oder 2 Flügel, Vorsignal, Lichtsignal) und im Betrieb schalten.
- * Adressen 1-127 laufen über DCC, 129-132 sind die vier direkt an der Zentrale angeschlossenen Ausgänge.
+ * Adressen 1-2044 laufen über DCC, Ausnahme 129-132: das sind die vier direkt an der Zentrale angeschlossenen Ausgänge.
  *
  * Der Plan liegt als "retained" MQTT-Nachricht (dcc/gleisplan) im Broker und wird in Home Assistant als
  * Sensor angezeigt. Bearbeiten und Speichern funktioniert auch, wenn die Zentrale offline ist.
@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 // Katalog (LGB: R1 600 mm, R2 780 mm, R3 1195 mm, R5 2320 mm Radius der Gleismitte)
 // ---------------------------------------------------------------------------
-const KARTEN_VERSION = 'v3 (Signale, Adressen 129-132)';
+const KARTEN_VERSION = 'v4 (Zubehöradressen 1-2044)';
 console.info('%c DCC Gleisplan-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 const KATALOG = [
@@ -44,8 +44,9 @@ const SIGNALE = {
 };
 const REL_VON = 129;   // direkt an der Zentrale angeschlossene Ausgänge
 const REL_BIS = 132;
+const ADR_MAX = 2044;  // höchste DCC-Zubehöradresse
 
-function adrOk(n) { return Number.isInteger(n) && ((n >= 1 && n <= 127) || (n >= REL_VON && n <= REL_BIS)); }
+function adrOk(n) { return Number.isInteger(n) && n >= 1 && n <= ADR_MAX; }
 
 const RAD = Math.PI / 180;
 const TOL_POS = 25;     // mm: so nah müssen zwei Enden beieinander liegen, um als verbunden zu gelten
@@ -399,8 +400,8 @@ class DccGleisplanKarte extends HTMLElement {
           <div class="leiste" id="auswahl" style="display:none">
             <span id="auswahlText"></span>
             <span id="adrFeld">
-              Adresse <input id="adr" type="number" min="1" max="132" inputmode="numeric" placeholder="1-127 / 129-132">
-              <span id="adr2Feld">2. Flügel <input id="adr2" type="number" min="1" max="132" inputmode="numeric"></span>
+              Adresse <input id="adr" type="number" min="1" max="2044" inputmode="numeric" placeholder="1-2044">
+              <span id="adr2Feld">2. Flügel <input id="adr2" type="number" min="1" max="2044" inputmode="numeric"></span>
               <label><input id="inv" type="checkbox"> vertauscht</label>
               <label id="spiegelFeld"><input id="spiegel" type="checkbox"> gespiegelt</label>
             </span>
@@ -627,7 +628,7 @@ class DccGleisplanKarte extends HTMLElement {
     if (txt === '') return { ok: true, wert: null };
     const n = parseInt(txt, 10);
     if (adrOk(n)) return { ok: true, wert: n };
-    this._hinweis(`Adresse ${txt} ist nicht möglich. Erlaubt: 1-127 (DCC) und ${REL_VON}-${REL_BIS} (direkt an der Zentrale).`);
+    this._hinweis(`Adresse ${txt} ist nicht möglich. Erlaubt: 1-${ADR_MAX} (${REL_VON}-${REL_BIS} = direkt an der Zentrale).`);
     return { ok: false };
   }
 

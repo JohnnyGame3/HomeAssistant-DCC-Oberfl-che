@@ -11,7 +11,7 @@
  * Voraussetzung: MQTT-Integration, Topic-Basis "dcc", Zentrale mit der Firmware, die "dcc/prog/set" versteht.
  * Optionen: basis (Standard "dcc"), status_entity (Status-Sensor der Zentrale, Standard "sensor.dcc_zentrale_status")
  */
-const KARTEN_VERSION = 'v3 (CV-Karte, Ausgänge und Funk)';
+const KARTEN_VERSION = 'v4 (CVs per Funk lesen und schreiben)';
 console.info('%c DCC CV-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 const prozent = (v) => `${Math.round((v * 100) / 255)} % PWM`;
@@ -212,8 +212,13 @@ class DccCvKarte extends HTMLElement {
           <div class="modus">
             <button id="pom" class="an">Betrieb (POM)</button>
             <button id="svc">Programmiergleis</button>
+            <button id="funk">Per Funk</button>
           </div>
           <div id="hinweis" class="hinweis"></div>
+          <div id="funkKnoepfe" class="modus" style="display:none">
+            <button id="alleLesen">Alle CVs lesen</button>
+            <button id="alleSchreiben">Geänderte schreiben</button>
+          </div>
           <div id="liste"></div>
           <div id="status" class="status">Wert eintragen und auf Senden tippen.</div>
           <div class="ver">CV-Karte ${KARTEN_VERSION}</div>
@@ -221,7 +226,7 @@ class DccCvKarte extends HTMLElement {
       </ha-card>`;
     const q = (id) => this.shadowRoot.getElementById(id);
     this._e = {};
-    ['dot', 'offline', 'profil', 'lok', 'freiZeile', 'adrFrei', 'pom', 'svc', 'hinweis', 'liste', 'status']
+    ['dot', 'offline', 'profil', 'lok', 'freiZeile', 'adrFrei', 'pom', 'svc', 'funk', 'funkKnoepfe', 'alleLesen', 'alleSchreiben', 'hinweis', 'liste', 'status']
       .forEach((id) => (this._e[id] = q(id)));
     const e = this._e;
 
@@ -233,6 +238,9 @@ class DccCvKarte extends HTMLElement {
     e.adrFrei.addEventListener('input', () => { this._schreibe('frei', e.adrFrei.value); this._bauListe(); this._modusText(); });
     e.pom.addEventListener('click', () => this._modusSetzen(0));
     e.svc.addEventListener('click', () => this._modusSetzen(1));
+    e.funk.addEventListener('click', () => this._modusSetzen(4));
+    e.alleLesen.addEventListener('click', () => this._sende([{ aktion: 6, cv: 0, wert: 0 }]));
+    e.alleSchreiben.addEventListener('click', () => this._geaenderteSchreiben());
     e.adrFrei.value = this._lies('frei') || '';
 
     this._built = true;
@@ -285,6 +293,8 @@ class DccCvKarte extends HTMLElement {
     this._modus = m;
     this._e.pom.classList.toggle('an', m === 0);
     this._e.svc.classList.toggle('an', m === 1);
+    this._e.funk.classList.toggle('an', m === 4);
+    this._e.funkKnoepfe.style.display = m === 4 ? 'flex' : 'none';
     this._e.hinweis.classList.toggle('warn', m === 1);
     this._bauListe();
     this._modusText();
@@ -293,6 +303,10 @@ class DccCvKarte extends HTMLElement {
 
   _modusText() {
     const adr = this._ziel();
+    if (this._modus === 4) {
+      this._e.hinweis.textContent = `Per Funk (nur eigener ESP32-Decoder), Adresse ${adr || '?'}: Die Zentrale schaltet den Funk im Decoder über das Gleis ein (10 Minuten). Ohne DCC am Gleis muss CV60 im Decoder schon eingeschaltet sein.`;
+      return;
+    }
     this._e.hinweis.textContent = this._modus === 0
       ? (adr
         ? `Betrieb (POM): Die Befehle gehen an Adresse ${adr}, die Lok steht auf dem Gleis. Lesen geht nur am Programmiergleis, ungültige Werte ignoriert der Decoder still.`
@@ -318,6 +332,7 @@ class DccCvKarte extends HTMLElement {
   _bauListe() {
     const liste = this._e.liste;
     liste.innerHTML = '';
+    this._felder = [];
     const adr = this._ziel();
     const bekannt = adr ? this._cvLies(adr) : {};
     for (const g of PROFILE[this._profil].gruppen) {
@@ -364,7 +379,7 @@ class DccCvKarte extends HTMLElement {
     const zuletzt = def.cv != null ? bekannt[def.cv] : undefined;
     const zeigeStandard = () => {
       if (hint.dataset.fehler === '1') return;
-      hint.textContent = zuletzt != null ? `zuletzt von hier geschrieben: ${zuletzt}` : (def.hinweis || '');
+      hint.textContent = zuletzt != null ? `zuletzt bekannt: ${zuletzt}` : (def.hinweis || '');
     };
 
     // feste Werte (Werkseinstellung, Firmware-Update): nur ein Knopf mit Rückfrage
@@ -403,6 +418,7 @@ class DccCvKarte extends HTMLElement {
         if (!lang) zeigeStandard();
       };
       checks.forEach(([, c]) => c.addEventListener('change', aktualisiere));
+      this._felder.push({ cv: def.cv, wert });
       knopf.addEventListener('click', () => this._sende([{ aktion: 3, cv: def.cv, wert: wert() }]));
       ein.append(anzeige, knopf);
       this._leseKnopf(ein, () => def.cv, (w) => { checks.forEach(([bit, c]) => { c.checked = ((w >> bit) & 1) === 1; }); aktualisiere(); });
@@ -452,6 +468,7 @@ class DccCvKarte extends HTMLElement {
       fkt.addEventListener('change', zeige);
       if (richtung) richtung.addEventListener('change', zeige);
       setze(start);
+      this._felder.push({ cv: def.cv, wert });
       return z;
     }
 
@@ -462,6 +479,10 @@ class DccCvKarte extends HTMLElement {
     knopf.disabled = true;
     ein.append(input, knopf);
     if (def.cv != null) this._leseKnopf(ein, () => def.cv, (w) => { input.value = w; input.dispatchEvent(new Event('input')); });
+    if (def.cv != null) {
+      if (this._modus === 4 && zuletzt != null) { input.value = zuletzt; knopf.disabled = false; }
+      this._felder.push({ cv: def.cv, wert: () => parseInt(input.value, 10), min: def.min, max: def.max });
+    }
     zeigeStandard();
     input.addEventListener('input', () => {
       const t = input.value.trim();
@@ -488,9 +509,26 @@ class DccCvKarte extends HTMLElement {
     return this._hass.callService('mqtt', 'publish', { topic, payload: String(payload) });
   }
 
-  // Knopf "Lesen": nur im Modus Programmiergleis
+  // Alle Felder, die vom zuletzt bekannten Wert abweichen, in einem Auftrag schreiben
+  _geaenderteSchreiben() {
+    const adr = this._ziel();
+    if (!adr) { this._statusText('Bitte oben eine gültige Adresse wählen oder eintragen.'); return; }
+    const bekannt = this._cvLies(adr);
+    const cvs = {};
+    for (const f of this._felder) {
+      const w = f.wert();
+      if (bekannt[f.cv] == null || !Number.isInteger(w) || w < (f.min ?? 0) || w > (f.max ?? 255)) continue;
+      if (w !== bekannt[f.cv]) cvs[f.cv] = w;
+    }
+    const n = Object.keys(cvs).length;
+    if (!n) { this._statusText('Nichts geändert. Vorher "Alle CVs lesen", dann Werte ändern.'); return; }
+    if (!confirm(`${n} CV(s) schreiben? ${Object.entries(cvs).map(([c, w]) => `CV${c}=${w}`).join(', ')}`)) return;
+    this._sende([{ aktion: 7, cv: 0, wert: 0, cvs }]);
+  }
+
+  // Knopf "Lesen": am Programmiergleis und per Funk
   _leseKnopf(ein, cvVon, setze) {
-    if (this._modus !== 1) return;
+    if (this._modus !== 1 && this._modus !== 4) return;
     const knopf = el('button', null, 'Lesen');
     knopf.addEventListener('click', async () => {
       const cv = cvVon();
@@ -519,10 +557,10 @@ class DccCvKarte extends HTMLElement {
     if (this._busy) return null;
     if (!this._online) { this._statusText('Die Zentrale ist offline, es wurde nichts gesendet.'); return null; }
     let adr = this._ziel();
-    if (this._modus === 0 && !adr) { this._statusText('Bitte oben eine gültige Adresse wählen oder eintragen.'); return null; }
+    if (this._modus !== 1 && !adr) { this._statusText('Bitte oben eine gültige Adresse wählen oder eintragen.'); return null; }
     if (this._modus === 1) adr = adr || 1;                       // im Service-Mode wird die Adresse nicht benutzt
     this._busy = true;
-    const knoepfe = [...this._e.liste.querySelectorAll('button')].map((k) => [k, k.disabled]);
+    const knoepfe = [...this._e.liste.querySelectorAll('button'), ...this._e.funkKnoepfe.querySelectorAll('button')].map((k) => [k, k.disabled]);
     for (const [k] of knoepfe) k.disabled = true;
     let erg = null;
     let gelesen = false;
@@ -532,13 +570,18 @@ class DccCvKarte extends HTMLElement {
         const id = 1 + Math.floor(Math.random() * 1e9);
         this._statusText(gelesen ? `Lese CV${b.cv} …` : 'Sende …');
         await this._pub(`${this._cfg.basis}/prog/set`, JSON.stringify({
-          id, aktion: b.aktion, modus: this._modus, lok: adr, cv: b.cv, wert: b.wert,
+          id, aktion: b.aktion, modus: this._modus, lok: adr, cv: b.cv, wert: b.wert, cvs: b.cvs,
         }));
         erg = await this._ergebnis(id, 20000);
         if (!erg) { this._statusText('Keine Rückmeldung von der Zentrale.'); break; }
         const was = b.aktion === 4 ? `Lange Adresse ${b.wert}` : (gelesen ? `CV${b.cv}${erg.ok ? ' = ' + erg.wert : ''}` : `CV${b.cv} = ${b.wert}`);
         this._statusText(`${was}: ${erg.text}`);
+        if (this._modus === 4) {                                   // Decoder meldet die echten Werte zurück
+          for (const [c, w] of Object.entries(erg.cvs || {})) this._cvMerke(adr, c, Number(w));
+          this._statusText(`Funk, Adresse ${adr}: ${erg.text}`);
+        }
         if (!erg.ok) break;
+        if (this._modus === 4) continue;
         if (b.aktion === 4) {
           this._cvMerke(adr, 17, 192 + (b.wert >> 8));
           this._cvMerke(adr, 18, b.wert & 255);
@@ -554,8 +597,8 @@ class DccCvKarte extends HTMLElement {
       this._statusText('Senden fehlgeschlagen: ' + (err && err.message ? err.message : err));
     } finally {
       this._busy = false;
-      if (gelesen) for (const [k, war] of knoepfe) k.disabled = war;
-      else this._bauListe();
+      for (const [k, war] of knoepfe) k.disabled = war;
+      if (!gelesen || this._modus === 4) this._bauListe();
     }
     return erg;
   }
