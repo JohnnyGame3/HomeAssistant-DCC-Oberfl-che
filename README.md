@@ -1,25 +1,146 @@
-#ifndef ZUGANGSDATEN_H
-#define ZUGANGSDATEN_H
+# DCC-Oberfläche für Home Assistant
 
-// DIESE DATEI NICHT IN GIT EINCHECKEN (in .gitignore eintragen)
+Lovelace-Karten für eine selbst gebaute DCC-Zentrale (ESP32-S3) für die Gartenbahn (LGB, Spur G).
+Fahren, Weichen und Signale schalten und Decoder programmieren, alles über MQTT.
 
-#define WLAN_SSID       "XXX"               // Name ihres WLANs mitdem sie die Zentrale verbinden wollen
-#define WLAN_PASSWORT   "XXXXXXXX"          // Passwort ihres WLANs
-#define WLAN_KANAL      1                   // fester 2,4-GHz-Kanal des Routers (muss mit dem Handregler übereinstimmen! wenn sie einen handregler verwenden wollen)
+| Karte | Typ | Zweck |
+|Die Firmware und der Schaltplan stehen im Repository der Zentrale: [LGB-DCC-Zentrale](https://github.com/johnnygame3/LGB-DCC-Zentrale). Der Lokdecoder liegt unter [LGB-DCC-Lok-Decoder](https://github.com/JohnnyGame3/LGB-DCC-Lok-Decoder).
 
-#define MQTT_HOST       "XXX.XXX.XXX.XXX"   // IP ihres Home Assistant
-#define MQTT_PORT       1883
-#define MQTT_USER       "XXX"               // Muss in Home Assistant als Benutzer angelegt sein, unter: Einstellungen -> Benutzer -> Benutzer hinzufügen
-#define MQTT_PASSWORT   "XXXXXXXX"
+## Inhaltsverzeichnis
 
-// ---------------------------------------------------------------------------
-// Handy und Funk
-// ---------------------------------------------------------------------------
-const bool WEB_AP_AN = true;                 // eigenes WLAN der Zentrale (zusätzlich zum Heimnetz)
-#define AP_NAME "XXX"
-#ifndef AP_PASSWORT                          // besser in Zugangsdaten.h selbst festlegen (mind. 8 Zeichen)
-#define AP_PASSWORT "XXXXXXXX"
-#endif
-const uint32_t WEB_HALT_NACH_MS = 10000;     // Handy so lange weg -> seine Loks halten an (0 = nie)
+- [Voraussetzungen](#voraussetzungen)
+- [Installation](#installation)
+- [Lok-Karte](#lok-karte)
+- [Gleisplan-Karte](#gleisplan-karte)
+- [CV-Karte](#cv-karte)
+- [MQTT-Topics](#mqtt-topics)
+- [Fehlersuche](#fehlersuche)
 
-#endif
+## Voraussetzungen
+
+- Home Assistant mit eingerichteter **MQTT-Integration** (z. B. Mosquitto)
+- DCC-Zentrale mit passender Firmware (F0–F68, CV-Rückmeldung)
+- WLAN, in dem Zentrale und Broker erreichbar sind
+
+## Installation
+
+1. Ab Home Assistant 2026.11: **Einstellungen → Marketplace → Aus Link hinzufügen**, URL dieses Repositorys eintragen, Typ **Dashboard**.
+2. Installieren und den Browser bzw. die App neu laden.
+3. Ein neues Dashboard anlegen. Als Vorlage dient [`Ansicht.yaml`](Ansicht.yaml).
+
+Jede Karte sollte in einer Ansicht vom Typ **Panel** liegen:
+
+```yaml
+title: Modellbahn
+views:
+  - title: Fahrpult
+    path: fahrpult
+    icon: mdi:train
+    panel: true
+    cards:
+      - type: custom:dcc-lok-karte
+  - title: Gleisplan
+    path: gleisplan
+    icon: mdi:map
+    panel: true
+    cards:
+      - type: custom:dcc-gleisplan-karte
+  - title: CV-Tool
+    path: cv-tool
+    icon: mdi:cog
+    panel: true
+    cards:
+      - type: custom:dcc-cv-karte
+```
+
+### Optionen
+
+| Option | Karten | Standard | Bedeutung |
+|---|---|---|---|
+| `basis` | alle | `dcc` | MQTT-Topic-Basis (die Firmware verwendet `dcc`) |
+| `status_entity` | alle | `sensor.dcc_zentrale_status` | Status-Sensor der Zentrale |
+| `farbe` | Lok-Karte | Theme-Farbe | Akzentfarbe |
+| `breit_ab` | Lok-Karte | `680` | Breite in Pixeln, ab der zwei Loks nebeneinander erscheinen |
+
+## Lok-Karte
+
+- Hochformat zeigt eine Lok, Querformat zwei (Control I und II).
+- Links die Funktionstasten, in der Mitte der Fahrregler, rechts die Stufentasten.
+- Die Verknüpfungstaste (Kette) steuert Geschwindigkeit, Richtung und STOP beider Loks gemeinsam.
+- Loks lassen sich anlegen, bearbeiten und löschen, auch bei ausgeschalteter Zentrale.
+- Je Lok sind Funktionen **F0–F68** mit Name und Symbol möglich, als Schalter oder Taster (z. B. Pfeife).
+
+Die Karte legt die Geräte per MQTT-Discovery an. Die Lok-Konfiguration liegt als „retained“ Nachricht im Broker.
+
+## Gleisplan-Karte
+
+- Gleisplan aus LGB-Teilen zusammensetzen: Geraden, Bögen (R1, R2, R3, R5) und Weichen (R1, R3).
+- Weichen mit DCC-Adresse versehen und per Klick schalten.
+- Signale: Hauptsignal mit 1 oder 2 Flügeln, Vorsignal, Lichtsignal.
+
+| Adresse | Ausgang |
+|---|---|
+| 1–127 | DCC-Zubehördecoder am Gleis |
+| 129–132 | vier Ausgänge direkt an der Zentrale |
+
+Der Plan wird unter `dcc/gleisplan` im Broker gespeichert.
+
+## CV-Karte
+
+Zwei Betriebsarten:
+
+- **Betrieb (POM):** Befehle gehen über das Hauptgleis an die Adresse der Lok. Es gibt keine Quittung.
+- **Programmiergleis (Service-Mode):** ohne Adresse. **Lesen** und Schreibbestätigung brauchen das Programmiergleis mit Strommessung (L298N) an der Zentrale.
+
+> ⚠️ Ist in der Firmware kein Programmiergleis aktiviert, gehen Service-Befehle über das **Hauptgleis**. Dann darf nur **eine** Lok auf der Anlage stehen.
+
+Profile: „Eigener ESP32-Decoder“ und „Allgemein (NMRA)“, dazu eine freie CV. Kurze Adresse (CV1) und lange Adresse (CV17, CV18, CV29) werden in der richtigen Reihenfolge geschrieben.
+
+### CVs des eigenen Decoders
+
+| CV | Bedeutung | Standard |
+|---|---|---|
+| 1 | Kurze Adresse | 61 |
+| 2 | Anfahrspannung | 140 |
+| 3 / 4 | Anfahr- / Bremsverzögerung | 5 / 5 |
+| 5 / 6 | Höchst- / Mittengeschwindigkeit | 255 / 0 (automatisch) |
+| 8 | Wert 8 = Werkseinstellung | |
+| 9 | Motor-PWM-Frequenz | 200 |
+| 11 | Signalverlust-Zeit in Sekunden | 2 |
+| 17 / 18 | Lange Adresse | 192 / 0 |
+| 29 | Konfiguration (Richtung, Fahrstufen, Analog, lange Adresse) | 6 |
+| 50–55 | Servos (Positionen, Tempo, Abschaltzeit) | siehe Karte |
+| 99 | Wert 42 = Firmware-Update per WLAN | |
+
+## MQTT-Topics
+
+**Home Assistant → Zentrale**
+
+| Topic | Inhalt |
+|---|---|
+| `dcc/lok/<adr>/speed/set`, `richtung/set`, `fan/set` | Fahren |
+| `dcc/lok/<adr>/f/<n>/set` und `/press` | Funktion schalten bzw. tasten |
+| `dcc/lok/<adr>/nothalt`, `dcc/nothalt_alle` | Nothalt |
+| `dcc/weiche/<adr>/set` | Weiche oder Signal (`ON` / `OFF`) |
+| `dcc/prog/set` | Programmierauftrag (JSON) |
+| `dcc/funk/set` | Funk an Decoder |
+
+**Zentrale → Home Assistant**
+
+| Topic | Inhalt |
+|---|---|
+| `dcc/status` | `online` / `offline` |
+| `dcc/lok/<adr>/speed`, `richtung`, `fan`, `f/<n>`, `zustand` | Zustand der Lok |
+| `dcc/weiche/<adr>`, `dcc/weichen` | Weichenzustände |
+| `dcc/prog/status` | Ergebnis der Programmierung |
+| `dcc/funk` | Funk an / aus |
+| `dcc/strom`, `dcc/kurzschluss` | nur mit Stromsensor |
+
+## Fehlersuche
+
+| Problem | Prüfen |
+|---|---|
+| Karte wird nicht gefunden | Browser-Cache leeren, Ressource in Home Assistant prüfen |
+| Zentrale „offline“ | WLAN und MQTT-Zugangsdaten der Zentrale |
+| CV-Karte meldet „Keine Rückmeldung“ | Firmware der Zentrale aktuell? |
+| „Lesen geht nur …“ | Programmiergleis an der Zentrale angeschlossen und aktiviert? |
