@@ -14,7 +14,7 @@
  * Optionen: basis (Standard "dcc"), farbe (Akzentfarbe, Standard: Primärfarbe deines Themes), breit_ab (Breite in px für 2 Loks,
  *           Standard 680), status_entity (Status-Sensor der Zentrale, Standard "sensor.dcc_zentrale_status")
  */
-const KARTEN_VERSION = 'v14';
+const KARTEN_VERSION = 'v15';
 console.info('%c DCC Lok-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 // Symbole für die Funktionstasten (Material Design Icons, in Home Assistant enthalten)
@@ -796,6 +796,11 @@ class DccLokKarte extends HTMLElement {
   async _loesche(lok) {
     if (!lok || !confirm(`Lok "${lok.name}" (Adresse ${lok.adr}) wirklich löschen?`)) return;
     this._e.dlg.close();
+    await this._entferne(lok);
+  }
+
+  // Geräte in Home Assistant und die gespeicherte Konfiguration dieser Adresse löschen
+  async _entferne(lok) {
     for (const x of this._entitaeten(lok)) await this._pubR(x.topic, '');
     await this._pubR(`${this._cfg.basis}/lok/${lok.adr}/info`, '');
   }
@@ -807,7 +812,7 @@ class DccLokKarte extends HTMLElement {
     e.dlgTitel.textContent = lok ? 'Lok bearbeiten' : 'Neue Lok';
     e.fName.value = lok ? lok.name : '';
     e.fAdr.value = lok ? lok.adr : '';
-    e.fAdr.disabled = !!lok;                       // Adresse ist die Identität der Lok
+    e.fAdr.disabled = false;
     e.fStufen.value = lok ? String(lok.stufen) : '126';
     e.fImg.value = lok ? lok.img || '' : '';
     e.del.style.display = lok ? '' : 'none';
@@ -848,10 +853,13 @@ class DccLokKarte extends HTMLElement {
     const e = this._e;
     const adr = parseInt(e.fAdr.value, 10);
     if (!(adr >= 1 && adr <= 10239)) { alert('Adresse muss zwischen 1 und 10239 liegen (1-127 kurz, 128-10239 lang).'); return; }
-    if (!this._bearbeite && this._loks.some((l) => l.adr === adr)) {
-      alert(`Adresse ${adr} ist schon vergeben. Zum Ändern die Lok auswählen und ✎ drücken.`);
+    const alt = this._bearbeite;
+    const neueAdresse = !!alt && alt.adr !== adr;
+    if ((!alt || neueAdresse) && this._loks.some((l) => l.adr === adr)) {
+      alert(`Adresse ${adr} ist schon vergeben.`);
       return;
     }
+    if (neueAdresse && !confirm(`Adresse von "${alt.name}" von ${alt.adr} auf ${adr} ändern?\n\nDer Decoder wird dabei NICHT umprogrammiert. Stelle seine Adresse mit der CV-Karte um, falls noch nicht geschehen.`)) return;
     const name = e.fName.value.trim() || `Lok ${adr}`;
     const f = [];
     const gesehen = new Set();
@@ -874,7 +882,15 @@ class DccLokKarte extends HTMLElement {
 
     e.save.disabled = true;
     try {
-      await this._veroeffentliche(cfg, this._bearbeite);
+      if (neueAdresse) {                            // alte Adresse anhalten und ganz entfernen, dann neu anlegen
+        const platz = this._pan.indexOf(alt.adr);
+        if (platz >= 0) this._ziel = platz;         // die Lok bleibt in ihrem Control
+        if (this._online) await this._pub(`${this._cfg.basis}/lok/${alt.adr}/speed/set`, 0);
+        await this._entferne(alt);
+        await this._veroeffentliche(cfg, null);
+      } else {
+        await this._veroeffentliche(cfg, alt);
+      }
       this._pending = adr;                          // danach diese Lok im gewählten Control anzeigen
       e.dlg.close();
       this._neuAufbauen();
