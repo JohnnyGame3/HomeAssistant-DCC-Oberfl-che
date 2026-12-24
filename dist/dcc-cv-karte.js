@@ -11,7 +11,7 @@
  * Voraussetzung: MQTT-Integration, Topic-Basis "dcc", Zentrale mit der Firmware, die "dcc/prog/set" versteht.
  * Optionen: basis (Standard "dcc"), status_entity (Status-Sensor der Zentrale, Standard "sensor.dcc_zentrale_status")
  */
-const KARTEN_VERSION = 'v5 (Funk einschalten)';
+const KARTEN_VERSION = 'v6 (Funk-Knopf bei Per Funk, CV98)';
 console.info('%c DCC CV-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 const prozent = (v) => `${Math.round((v * 100) / 255)} % PWM`;
@@ -83,6 +83,8 @@ const PROFILE = {
           info: (v) => (v === 0 ? 'Signal bleibt dauerhaft an' : `${(v / 10).toFixed(1)} s`) },
       ] },
       { titel: 'Sonderfunktionen', cvs: [
+        { cv: 98, name: 'Funk für 10 Minuten einschalten', min: 1, max: 13, nurSchreiben: true,
+          hinweis: 'Wert = WLAN-Kanal der Zentrale. Nur nötig bei CV60 = 0, wird nicht gespeichert. Unter "Per Funk" setzt die Zentrale den Kanal selbst.' },
         { cv: 8, name: 'Werkseinstellung', fest: 8, knopf: 'Zurücksetzen',
           warnung: 'Setzt ALLE CVs auf die Standardwerte zurück, auch die Adresse (dann gilt wieder LOK_ADRESSE aus Defines.h). Wirklich zurücksetzen?' },
         { cv: 99, name: 'Firmware-Update per WLAN', fest: 42, knopf: 'Update starten',
@@ -130,7 +132,6 @@ const KARTE_STIL = `
   .titel { font-weight: 600; font-size: 1.1em; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: #43a047; }
   .dot.aus { background: #e53935; }
-  #funkEin { margin-left: auto; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--akzent); color: var(--akzent); background: none; font-weight: 600; font-size: .88em; }
   .reihe { display: flex; gap: 8px; margin-bottom: 8px; }
   .reihe > * { flex: 1; min-width: 0; }
   label.kl { display: block; font-size: .78em; color: var(--secondary-text-color); margin: 2px 0 3px; }
@@ -201,7 +202,7 @@ class DccCvKarte extends HTMLElement {
       <style>${KARTE_STIL}</style>
       <ha-card>
         <div class="app">
-          <div class="top"><span class="titel">CV programmieren</span><span id="dot" class="dot"></span><button id="funkEin" title="Funk im Decoder einschalten und per Funk programmieren">📶 Funk einschalten</button></div>
+          <div class="top"><span class="titel">CV programmieren</span><span id="dot" class="dot"></span></div>
           <div id="offline" class="offline">Zentrale offline: Es kann nichts gesendet werden.</div>
           <div class="reihe">
             <div><label class="kl">Decoder-Profil</label><select id="profil">${profile}</select></div>
@@ -217,6 +218,7 @@ class DccCvKarte extends HTMLElement {
           </div>
           <div id="hinweis" class="hinweis"></div>
           <div id="funkKnoepfe" class="modus" style="display:none">
+            <button id="funkEin">📶 Funk 10 min</button>
             <button id="alleLesen">Alle CVs lesen</button>
             <button id="alleSchreiben">Geänderte schreiben</button>
           </div>
@@ -335,6 +337,7 @@ class DccCvKarte extends HTMLElement {
     const liste = this._e.liste;
     liste.innerHTML = '';
     this._felder = [];
+    this._funkKnopf();
     const adr = this._ziel();
     const bekannt = adr ? this._cvLies(adr) : {};
     for (const g of PROFILE[this._profil].gruppen) {
@@ -378,7 +381,7 @@ class DccCvKarte extends HTMLElement {
     const hint = el('div', 'hint');
     const ein = el('div', 'ein');
     z.append(name, ein, hint);
-    const zuletzt = def.cv != null ? bekannt[def.cv] : undefined;
+    const zuletzt = def.cv != null && !def.nurSchreiben ? bekannt[def.cv] : undefined;
     const zeigeStandard = () => {
       if (hint.dataset.fehler === '1') return;
       hint.textContent = zuletzt != null ? `zuletzt bekannt: ${zuletzt}` : (def.hinweis || '');
@@ -480,8 +483,8 @@ class DccCvKarte extends HTMLElement {
     const knopf = el('button', 'sende', 'Senden');
     knopf.disabled = true;
     ein.append(input, knopf);
-    if (def.cv != null) this._leseKnopf(ein, () => def.cv, (w) => { input.value = w; input.dispatchEvent(new Event('input')); });
-    if (def.cv != null) {
+    if (def.cv != null && !def.nurSchreiben) this._leseKnopf(ein, () => def.cv, (w) => { input.value = w; input.dispatchEvent(new Event('input')); });
+    if (def.cv != null && !def.nurSchreiben) {
       if (this._modus === 4 && zuletzt != null) { input.value = zuletzt; knopf.disabled = false; }
       this._felder.push({ cv: def.cv, wert: () => parseInt(input.value, 10), min: def.min, max: def.max });
     }
@@ -511,11 +514,17 @@ class DccCvKarte extends HTMLElement {
     return this._hass.callService('mqtt', 'publish', { topic, payload: String(payload) });
   }
 
-  // Oberer Knopf: auf "Per Funk" wechseln, Funk im Decoder einschalten (CV98 macht die Zentrale) und CV1 zur Kontrolle lesen
+  // Ist CV60 dieser Lok bekannt und nicht 0, funkt der Decoder dauerhaft: Dann braucht es den Knopf nicht
+  _funkKnopf() {
+    const adr = this._ziel();
+    const immer = adr ? Number(this._cvLies(adr)[60]) > 0 : false;
+    this._e.funkEin.disabled = immer;
+    this._e.funkEin.textContent = immer ? '📶 Funk immer an' : '📶 Funk 10 min';
+  }
+
+  // Funk im Decoder einschalten (CV98 macht die Zentrale) und CV1 zur Kontrolle lesen
   async _funkEinschalten() {
     if (this._busy) return;
-    if (this._profil !== 'esp32') { this._profil = 'esp32'; this._e.profil.value = 'esp32'; this._schreibe('profil', 'esp32'); }
-    this._modusSetzen(4);
     const erg = await this._sende([{ aktion: 5, cv: 1, wert: 0 }]);
     if (erg && erg.ok) this._statusText('Funk ist an. Du kannst jetzt per Funk lesen und schreiben (10 Minuten ab der letzten Anfrage).');
   }
