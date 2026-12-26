@@ -131,6 +131,16 @@ Bei Loks mit Servos ist der Standard für CV74/75 = 255 und für CV78/79 = 2/3. 
 
 Gruppe **Funk**: CV60 wählt die Betriebsart, CV61 den Kanal. Zusätzlich muss in der Zentrale „Funk an Decoder“ eingeschaltet sein.
 
+## Weichen-Karte
+
+```yaml
+type: custom:dcc-weichen-karte
+```
+
+Weichen und Signale anlegen, ändern, löschen und schalten. Die Liste liegt in der Zentrale und gilt auch für die
+Handyseite und die Steuereinheit. Einträge, deren Name mit `Signal` beginnt, zeigen Halt / Fahrt. Der Gleisplan zeigt
+dieselbe Liste beim Bearbeiten links: dort anlegen, ändern, löschen und per Antippen in den Plan setzen.
+
 ## MQTT-Topics
 
 **Home Assistant → Zentrale**
@@ -141,6 +151,7 @@ Gruppe **Funk**: CV60 wählt die Betriebsart, CV61 den Kanal. Zusätzlich muss i
 | `dcc/lok/<adr>/f/<n>/set` und `/press` | Funktion schalten bzw. tasten |
 | `dcc/lok/<adr>/nothalt`, `dcc/nothalt_alle` | Nothalt |
 | `dcc/prog/set` (`modus` 4) | CVs eigener Decoder per Funk lesen und schreiben (CV-Karte: "Per Funk") |
+| `dcc/weichenliste` / `dcc/weichenliste/set` | Liste der Weichen und Signale lesen / ändern |
 | `dcc/weiche/<adr>/set` | Weiche oder Signal (`ON` / `OFF`) |
 | `dcc/signal/<adr>/set` | Signalbegriff `0`–`255` (erweiterter Zubehördecoder) |
 | `dcc/prog/set` | Programmierauftrag (JSON) |

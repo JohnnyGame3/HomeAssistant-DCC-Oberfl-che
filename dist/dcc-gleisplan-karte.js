@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 // Katalog (LGB: R1 600 mm, R2 780 mm, R3 1195 mm, R5 2320 mm Radius der Gleismitte)
 // ---------------------------------------------------------------------------
-const KARTEN_VERSION = 'v4 (Zubehöradressen 1-2044)';
+const KARTEN_VERSION = 'v6 (Spalte mit Weichen und Signalen)';
 console.info('%c DCC Gleisplan-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 const KATALOG = [
@@ -307,6 +307,17 @@ const GP_STIL = `
   .offline { display: none; margin-bottom: 8px; padding: 8px 12px; border-radius: 8px; background: var(--warning-color, #ffa600); color: #000; font-size: .9em; }
   svg { width: 100%; height: 62vh; min-height: 320px; display: block; touch-action: none; user-select: none;
         background: var(--primary-background-color, #fafafa); border-radius: 10px; border: 1px solid var(--divider-color, #888); }
+  .buehne { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+  .buehne svg { flex: 1 1 320px; width: auto; min-width: 0; }
+  #spalte { flex: 0 0 210px; max-height: 62vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  @media (max-width: 600px) { #spalte { flex: 1 1 100%; max-height: 30vh; } }
+  #eintraege, #neuForm { display: flex; flex-direction: column; gap: 4px; }
+  #neuForm input, #neuForm select { width: 100%; }
+  [hidden] { display: none !important; }
+  .eintrag { display: flex; gap: 4px; }
+  .eintrag button { padding: 6px 8px; }
+  .eintrag .wahlKnopf { flex: 1; min-width: 0; text-align: left; white-space: normal; }
+  .eintrag small { display: block; opacity: .65; }
   .tie { stroke: #7b5e4a; stroke-width: 80; fill: none; }
   .rail { stroke: #b8b8b8; stroke-width: 52; fill: none; }
   .bett { stroke: #7b5e4a; stroke-width: 38; fill: none; }
@@ -400,8 +411,8 @@ class DccGleisplanKarte extends HTMLElement {
           <div class="leiste" id="auswahl" style="display:none">
             <span id="auswahlText"></span>
             <span id="adrFeld">
-              Adresse <input id="adr" type="number" min="1" max="2044" inputmode="numeric" placeholder="1-2044">
-              <span id="adr2Feld">2. Flügel <input id="adr2" type="number" min="1" max="2044" inputmode="numeric"></span>
+              Adresse <select id="wahl"></select> <input id="adr" type="number" min="1" max="2044" inputmode="numeric" placeholder="1-2044">
+              <span id="adr2Feld">2. Flügel <select id="wahl2"></select> <input id="adr2" type="number" min="1" max="2044" inputmode="numeric"></span>
               <label><input id="inv" type="checkbox"> vertauscht</label>
               <label id="spiegelFeld"><input id="spiegel" type="checkbox"> gespiegelt</label>
             </span>
@@ -410,14 +421,29 @@ class DccGleisplanKarte extends HTMLElement {
           </div>
         </div>
         <div id="info" class="info"></div>
-        <svg id="svg" xmlns="http://www.w3.org/2000/svg" viewBox="-1500 -1000 3000 2000"><g id="inhalt"></g></svg>
+        <div class="buehne">
+          <div id="spalte">
+            <b>Weichen &amp; Signale</b>
+            <div id="eintraege"></div>
+            <button id="neu">＋ Neu</button>
+            <div id="neuForm" hidden>
+              <input id="nName" maxlength="24" placeholder="Name">
+              <select id="nTyp"></select>
+              <input id="nAdr" type="number" min="1" max="2044" inputmode="numeric" placeholder="Adresse">
+              <input id="nAdr2" type="number" min="1" max="2044" inputmode="numeric" placeholder="Adresse 2. Flügel" hidden>
+              <button id="nOk" class="an">Anlegen</button>
+              <button id="nAb">Abbrechen</button>
+            </div>
+          </div>
+          <svg id="svg" xmlns="http://www.w3.org/2000/svg" viewBox="-1500 -1000 3000 2000"><g id="inhalt"></g></svg>
+        </div>
         <div class="ver">Gleisplan-Karte ${KARTEN_VERSION}</div>
       </ha-card>`;
 
     const q = (id) => this.shadowRoot.getElementById(id);
     this._e = {};
     ['offline', 'mBearb', 'mBetrieb', 'undo', 'fit', 'zin', 'zout', 'save', 'editLeiste', 'seite', 'ende', 'auswahl',
-     'auswahlText', 'adrFeld', 'adr', 'adr2Feld', 'adr2', 'inv', 'spiegelFeld', 'spiegel', 'verschieben', 'loeschen',
+     'auswahlText', 'adrFeld', 'wahl', 'wahl2', 'adr', 'spalte', 'eintraege', 'neu', 'neuForm', 'nName', 'nTyp', 'nAdr', 'nAdr2', 'nOk', 'nAb', 'adr2Feld', 'adr2', 'inv', 'spiegelFeld', 'spiegel', 'verschieben', 'loeschen',
      'info', 'svg', 'inhalt']
       .forEach((id) => (this._e[id] = q(id)));
     const e = this._e;
@@ -433,6 +459,25 @@ class DccGleisplanKarte extends HTMLElement {
     e.ende.addEventListener('change', () => (this._ak = Number(e.ende.value)));
     e.loeschen.addEventListener('click', () => this._loescheAuswahl());
     e.adr.addEventListener('change', () => this._setzeAdresse());
+    // Auswahl aus der Weichenliste (dieselbe wie Handyseite und Weichen-Karte)
+    e.wahl.addEventListener('change', () => {
+      if (!e.wahl.value) return;
+      const x = (this._liste || []).find((q) => q.a === Number(e.wahl.value));
+      e.adr.value = e.wahl.value;
+      this._setzeAdresse();
+      if (x && x.a2) { e.adr2.value = x.a2; this._setzeAdresse2(); }
+    });
+    for (const [k, t] of [['W', 'Weiche'], ...Object.entries(SIGNALE).map(([k, d]) => [k, d.name])]) {
+      const o = document.createElement('option');
+      o.value = k;
+      o.textContent = t;
+      e.nTyp.appendChild(o);
+    }
+    e.nTyp.addEventListener('change', () => { e.nAdr2.hidden = e.nTyp.value !== 'HP2'; });
+    e.neu.addEventListener('click', () => this._formular(null));
+    e.nAb.addEventListener('click', () => { e.neuForm.hidden = true; e.neu.hidden = false; });
+    e.nOk.addEventListener('click', () => this._listeSpeichern());
+    e.wahl2.addEventListener('change', () => { if (e.wahl2.value) { e.adr2.value = e.wahl2.value; this._setzeAdresse2(); } });
     e.inv.addEventListener('change', () => this._setzeInvers());
     e.adr2.addEventListener('change', () => this._setzeAdresse2());
     e.spiegel.addEventListener('change', () => this._setzeSpiegel());
@@ -462,6 +507,7 @@ class DccGleisplanKarte extends HTMLElement {
       if (!a) continue;
       if (a.dcc_gleisplan === true) planEnt = s;
       else if (a.dcc_weichen === true) wzEnt = s;
+      else if (a.dcc_weichenliste === true) this._uebernehmeListe(a.liste || []);
     }
 
     if (planEnt && !this._dirty) {                     // eigene, noch nicht gespeicherte Änderungen nicht überschreiben
@@ -537,8 +583,152 @@ class DccGleisplanKarte extends HTMLElement {
     return g ? { art: 'signal', o: g } : null;
   }
 
+  _uebernehmeListe(liste) {
+    const key = JSON.stringify(liste);
+    if (key === this._listeKey) return;               // Auswahlfelder nur bei Änderungen neu füllen
+    this._listeKey = key;
+    this._liste = liste.map((x) => ({ a: Number(x.a), n: String(x.n || `Weiche ${x.a}`), t: SIGNALE[x.t] ? x.t : 'W', a2: Number(x.a2) || 0 })).sort((x, y) => x.a - y.a);
+    for (const feld of [this._e.wahl, this._e.wahl2]) {
+      feld.innerHTML = '';
+      for (const x of [{ a: '', n: 'aus Liste …' }, ...this._liste]) {
+        const o = document.createElement('option');
+        o.value = String(x.a);
+        o.textContent = x.a === '' ? x.n : `${x.n} (${x.a})`;
+        feld.appendChild(o);
+      }
+    }
+    this._zeigeAuswahl();
+  }
+
+  // ---------------------------------------------------------------- Spalte links: Liste der Zentrale
+  _passt(ob, x) {
+    if (!ob) return false;
+    if (ob.art === 'signal') return ob.o.t === x.t;
+    return x.t === 'W' && !!KAT[ob.o.t] && KAT[ob.o.t].typ === 'w';
+  }
+
+  _symbol(x) {
+    return this._plan.signale.find((q) => q.a === x.a) || this._plan.teile.find((q) => q.a === x.a);
+  }
+
+  _zeigeSpalte() {
+    const e = this._e;
+    e.spalte.style.display = this._modus === 'bearbeiten' ? 'flex' : 'none';
+    const liste = this._liste || [];
+    const key = JSON.stringify([liste, liste.map((x) => !!this._symbol(x))]);
+    if (key === this._spalteKey) return;
+    this._spalteKey = key;
+    e.eintraege.innerHTML = '';
+    for (const x of liste) {
+      const zeile = document.createElement('div');
+      zeile.className = 'eintrag';
+      const wahl = document.createElement('button');
+      wahl.className = 'wahlKnopf';
+      wahl.textContent = `${this._symbol(x) ? '✓ ' : ''}${x.n}`;
+      const klein = document.createElement('small');
+      klein.textContent = `${x.t === 'W' ? 'Weiche' : SIGNALE[x.t].name} · ${x.a}${x.a2 ? ` + ${x.a2}` : ''}`;
+      wahl.appendChild(klein);
+      wahl.addEventListener('click', () => this._eintragGewaehlt(x));
+      zeile.appendChild(wahl);
+      for (const [text, fn] of [['✎', () => this._formular(x)], ['🗑', () => this._eintragLoeschen(x)]]) {
+        const b = document.createElement('button');
+        b.textContent = text;
+        b.addEventListener('click', fn);
+        zeile.appendChild(b);
+      }
+      e.eintraege.appendChild(zeile);
+    }
+  }
+
+  _weiseZu(ob, x) {
+    this._pushUndo();
+    ob.o.a = x.a;
+    if (x.a2) ob.o.a2 = x.a2;
+    this._offen = null;
+    this._dirty = true;
+    this._hinweis(`"${x.n}" zugeordnet. Plan speichern nicht vergessen.`);
+  }
+
+  _eintragGewaehlt(x) {
+    const da = this._symbol(x);
+    const ob = this._objekt(this._sel);
+    this._platz = null;
+    this._verschiebe = null;
+    this._offen = null;
+    this._neueAdr = null;
+    if (da) {                                        // schon im Plan: markieren
+      this._sel = da.i;
+      this._selC = null;
+      this._hinweis(`"${x.n}" ist im Plan markiert.`);
+    } else if (this._passt(ob, x) && ob.o.a == null) {
+      this._weiseZu(ob, x);
+    } else if (x.t === 'W') {
+      this._offen = x;
+      this._hinweis(`"${x.n}": jetzt die Weiche im Plan antippen (oder erst eine neue Weiche anbauen).`);
+    } else {
+      this._platz = x.t;
+      this._neueAdr = x;
+      this._selC = null;
+      this._hinweis(`"${x.n}": auf den Plan tippen, wo das Signal stehen soll.`);
+    }
+    this._zeichne();
+  }
+
+  _formular(x) {
+    const e = this._e;
+    this._altAdr = x ? x.a : 0;
+    e.nName.value = x ? x.n : '';
+    e.nTyp.value = x ? x.t : 'W';
+    e.nAdr.value = x ? x.a : '';
+    e.nAdr2.value = x && x.a2 ? x.a2 : '';
+    e.nAdr2.hidden = e.nTyp.value !== 'HP2';
+    e.nOk.textContent = x ? 'Speichern' : 'Anlegen';
+    e.neuForm.hidden = false;
+    e.neu.hidden = true;
+  }
+
+  _listeSpeichern() {
+    const e = this._e;
+    const n = e.nName.value.trim(), t = e.nTyp.value;
+    const a = Number(e.nAdr.value), a2 = t === 'HP2' ? Number(e.nAdr2.value) : 0;
+    const liste = this._liste || [];
+    const ok = (z) => Number.isInteger(z) && z >= 1 && z <= ADR_MAX;
+    if (!this._online) return this._hinweis('Zentrale offline: Die Liste kann gerade nicht geändert werden.');
+    if (!n) return this._hinweis('Bitte einen Namen eingeben.');
+    if (!ok(a) || (t === 'HP2' && (!ok(a2) || a2 === a))) return this._hinweis(`Bitte gültige Adressen eingeben (1-${ADR_MAX}).`);
+    const belegt = liste.filter((x) => x.a !== this._altAdr).flatMap((x) => [x.a, x.a2]);
+    if (belegt.includes(a) || (a2 && belegt.includes(a2))) return this._hinweis('Diese Adresse ist schon vergeben.');
+    if (!this._altAdr && liste.length >= 40) return this._hinweis('Mehr als 40 Einträge gehen nicht.');
+    const alt = liste.find((x) => x.a === this._altAdr);
+    if (alt) {                                       // Symbole im Plan auf die neuen Adressen mitziehen
+      this._pushUndo();
+      for (const o of [...this._plan.teile, ...this._plan.signale]) {
+        if (o.a !== alt.a) continue;
+        o.a = a;
+        if (a2) o.a2 = a2;
+        this._dirty = true;
+      }
+    }
+    this._hass.callService('mqtt', 'publish', {
+      topic: `${this._cfg.basis}/weichenliste/set`, payload: JSON.stringify({ alt: this._altAdr, a, n, t, a2 }),
+    });
+    e.neuForm.hidden = true;
+    e.neu.hidden = false;
+    this._hinweis(`"${n}" an die Zentrale gesendet.${this._dirty ? ' Plan speichern nicht vergessen.' : ''}`);
+    this._zeichne();
+  }
+
+  _eintragLoeschen(x) {
+    if (!this._online) return this._hinweis('Zentrale offline: Die Liste kann gerade nicht geändert werden.');
+    if (!confirm(`"${x.n}" aus der Liste löschen? Ein Symbol im Plan bleibt stehen.`)) return;
+    this._hass.callService('mqtt', 'publish', {
+      topic: `${this._cfg.basis}/weichenliste/set`, payload: JSON.stringify({ alt: x.a, a: 0 }),
+    });
+  }
+
   _zeigeAuswahl() {
     const e = this._e;
+    this._zeigeSpalte();
     for (const b of this.shadowRoot.querySelectorAll('.pal[data-sk]')) b.classList.toggle('aktiv', b.dataset.sk === this._platz);
     const ob = this._objekt(this._sel);
     e.auswahl.style.display = ob ? 'flex' : 'none';
@@ -563,6 +753,12 @@ class DccGleisplanKarte extends HTMLElement {
       e.adr2.value = ob.o.a2 != null ? ob.o.a2 : '';
       e.inv.checked = !!ob.o.v;
       e.spiegel.checked = !!ob.o.m;
+    }
+    // passenden Listeneintrag anzeigen, ohne Liste bleiben die Auswahlfelder verborgen
+    for (const [feld, adr] of [[e.wahl, ob.o.a], [e.wahl2, ob.o.a2]]) {
+      const liste = this._liste || [];
+      feld.style.display = liste.length ? 'inline-block' : 'none';
+      feld.value = liste.some((x) => x.a === adr) ? String(adr) : '';
     }
   }
 
@@ -601,6 +797,10 @@ class DccGleisplanKarte extends HTMLElement {
     teil.i = this._plan.next++;
     this._pushUndo();
     this._plan.teile.push(teil);
+    if (this._offen && KAT[teil.t] && KAT[teil.t].typ === 'w') {   // vorgemerkte Weiche aus der Spalte
+      teil.a = this._offen.a;
+      this._offen = null;
+    }
     this._verb = null;
     this._dirty = true;
     this._sel = null;
@@ -675,6 +875,8 @@ class DccGleisplanKarte extends HTMLElement {
   _waehleSignal(sk) {
     if (this._modus !== 'bearbeiten') return;
     this._platz = this._platz === sk ? null : sk;
+    this._neueAdr = null;
+    this._offen = null;
     this._verschiebe = null;
     this._selC = null;
     this._hinweis(this._platz ? `${SIGNALE[sk].name}: auf den Plan tippen, wo es stehen soll.` : '');
@@ -699,11 +901,14 @@ class DccGleisplanKarte extends HTMLElement {
       this._hinweis('');
     } else if (this._platz) {
       const sg = { i: this._plan.next++, t: this._platz, x, y };
+      const n = this._neueAdr;
+      if (n && n.t === sg.t) { sg.a = n.a; if (n.a2) sg.a2 = n.a2; }
+      this._neueAdr = null;
       this._plan.signale.push(sg);
       this._platz = null;
       this._sel = sg.i;
       this._selC = null;
-      this._hinweis('Signal gesetzt. Jetzt die Adresse eintragen.');
+      this._hinweis(sg.a != null ? 'Signal gesetzt. Plan speichern nicht vergessen.' : 'Signal gesetzt. Jetzt die Adresse eintragen.');
     }
     this._dirty = true;
     this._zeichne();
@@ -775,7 +980,7 @@ class DccGleisplanKarte extends HTMLElement {
       // je Zubehör-Adresse (Weiche oder Signal) ein Schalter in Home Assistant
       for (const [adr, z] of liste) {
         await pub(`homeassistant/switch/${z.uid}/config`, JSON.stringify({
-          name: z.name, unique_id: z.uid, has_entity_name: true, device: zentrale,
+          name: ((this._liste || []).find((x) => x.a === Number(adr)) || { n: z.name }).n, unique_id: z.uid, has_entity_name: true, device: zentrale,
           availability_topic: `${b}/status`,
           command_topic: `${b}/weiche/${adr}/set`, state_topic: `${b}/weiche/${adr}`, icon: z.icon,
         }));
@@ -921,6 +1126,8 @@ class DccGleisplanKarte extends HTMLElement {
         this._sel = Number(gEl.dataset.id);
         this._selC = null;
         this._hinweis('');
+        const ob = this._objekt(this._sel);
+        if (this._offen && this._passt(ob, this._offen)) this._weiseZu(ob, this._offen);
       } else {
         this._sel = null;
         this._selC = null;
