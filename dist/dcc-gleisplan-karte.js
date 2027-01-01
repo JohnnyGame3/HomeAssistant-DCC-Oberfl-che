@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 // Katalog (LGB: R1 600 mm, R2 780 mm, R3 1195 mm, R5 2320 mm Radius der Gleismitte)
 // ---------------------------------------------------------------------------
-const KARTEN_VERSION = 'v8 (Automatik mit Wiederholung)';
+const KARTEN_VERSION = 'v9 (Flexgleis und Kachelmenü)';
 console.info('%c DCC Gleisplan-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 const KATALOG = [
@@ -61,13 +61,88 @@ function norm(a) {
 }
 function r2(v) { return Math.round(v * 100) / 100; }
 
+// Teile aus dem Katalog, dazu Geraden mit freier Länge ("G:437") und Flexgleise
+// ("F:Radius:Richtung:Winkel:Gerade:Richtung:Winkel", Richtung 1 = rechts, -1 = links)
+function teilDef(k) {
+  if (KAT[k]) return KAT[k];
+  const p = String(k).split(':');
+  if (p[0] === 'G' && Number(p[1]) > 0) return { gruppe: 'Gerade', name: `${Number(p[1])} mm`, typ: 'g', l: Number(p[1]) };
+  if (p[0] === 'F' && p.length === 7) {
+    const [R, d1, a1, S, d2, a2] = p.slice(1).map(Number);
+    return { gruppe: 'Flexgleis', name: a1 > 0.5 || a2 > 0.5 ? `R ${Math.round(R)} mm` : 'gerade', typ: 'f', R, d1, a1, S, d2, a2 };
+  }
+  return null;
+}
+
+// Verlauf eines Flexgleises: Bogen, Gerade, Bogen
+function flexGeo(d) {
+  let x = 0, y = 0, h = 0, pfad = 'M0 0';
+  const pts = [[0, 0]];
+  const bogen = (richtung, winkel) => {
+    if (winkel < 0.01) return;
+    const cx = x + d.R * Math.cos((h + richtung * 90) * RAD), cy = y + d.R * Math.sin((h + richtung * 90) * RAD);
+    const punkt = (a) => [cx - d.R * Math.cos((h + richtung * (a + 90)) * RAD), cy - d.R * Math.sin((h + richtung * (a + 90)) * RAD)];
+    for (let i = 1; i <= 4; i++) pts.push(punkt((winkel * i) / 4));
+    [x, y] = punkt(winkel);
+    pfad += ` A${d.R} ${d.R} 0 ${winkel > 180 ? 1 : 0} ${richtung > 0 ? 1 : 0} ${r2(x)} ${r2(y)}`;
+    h += richtung * winkel;
+  };
+  bogen(d.d1, d.a1);
+  if (d.S > 0.01) {
+    x += d.S * Math.cos(h * RAD); y += d.S * Math.sin(h * RAD);
+    pts.push([x, y]);
+    pfad += ` L${r2(x)} ${r2(y)}`;
+  }
+  bogen(d.d2, d.a2);
+  return { conns: [{ x: 0, y: 0, a: 180 }, { x, y, a: norm(h) }], wege: [pfad], pts };
+}
+
+// Flexgleis vom offenen Anschluss a zum offenen Anschluss b: möglichst großer, überall gleicher Radius
+function flexPlanen(a, b) {
+  const c = Math.cos(a.a * RAD), s = Math.sin(a.a * RAD);
+  const gx = (b.x - a.x) * c + (b.y - a.y) * s, gy = -(b.x - a.x) * s + (b.y - a.y) * c;
+  const gh = norm(b.a + 180 - a.a);
+  const mod = (w) => { const m = ((w % 360) + 360) % 360; return m > 359.99 ? 0 : m; };
+  const abstand = Math.hypot(gx, gy);
+  for (let R = 20000; R >= 300; R *= 0.997) {
+    let beste = null;
+    for (const d1 of [1, -1]) {
+      for (const d2 of [1, -1]) {
+        const vx = gx + R * Math.cos((gh + d2 * 90) * RAD), vy = gy + R * Math.sin((gh + d2 * 90) * RAD) - d1 * R;
+        const D = Math.hypot(vx, vy);
+        if (d1 !== d2 && D < 2 * R) continue;
+        const S = d1 === d2 ? D : Math.sqrt(D * D - 4 * R * R);
+        const th = Math.atan2(vy, vx) / RAD + (d1 === d2 ? 0 : (d1 * Math.atan2(2 * R, S)) / RAD);
+        const a1 = mod(d1 * th), a2 = mod(d2 * (gh - th));
+        const laenge = S + R * (a1 + a2) * RAD;
+        if (a1 > 200 || a2 > 200 || a1 + a2 > 300 || laenge > 2 * abstand + 100) continue;
+        if (!beste || laenge < beste.laenge) beste = { R: r2(R), d1, a1, S, d2, a2, laenge };
+      }
+    }
+    if (beste) {
+      const q = beste;
+      return { radius: q.R, key: ['F', q.R, q.d1, r2(q.a1), r2(q.S), q.d2, r2(q.a2)].join(':') };
+    }
+  }
+  return null;
+}
+
+// Kleines Bild eines Teils für die Kacheln
+function teilBild(key) {
+  const g = lokalGeo(key, 1);
+  const xs = g.pts.map((p) => p[0]), ys = g.pts.map((p) => p[1]);
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+  return `<svg class="bild" viewBox="${Math.min(...xs) - 60} ${Math.min(...ys) - 60} ${w + 120} ${h + 120}">${g.wege.map((d) => `<path d="${d}"/>`).join('')}</svg>`;
+}
+
 // Lokale Geometrie eines Teils: Anschluss 0 liegt im Ursprung und zeigt nach hinten (180°).
 // conns: Anschlüsse {x,y,a} (a = Richtung, in die der Anschluss nach außen zeigt)
 // wege: Mittellinien als SVG-Pfad (Weichen haben zwei: 0 = gerade, 1 = Abzweig)
 // pts: Punkte für die Ausdehnung. s = +1 rechts, -1 links
 function lokalGeo(key, s) {
-  const d = KAT[key];
+  const d = teilDef(key);
   if (!d) return { conns: [], wege: [], pts: [] };
+  if (d.typ === 'f') return flexGeo(d);
   if (d.typ === 'g') {
     return {
       conns: [{ x: 0, y: 0, a: 180 }, { x: d.l, y: 0, a: 0 }],
@@ -332,6 +407,14 @@ const GP_STIL = `
   #eintraege, #neuForm { display: flex; flex-direction: column; gap: 4px; }
   #neuForm input, #neuForm select { width: 100%; }
   [hidden] { display: none !important; }
+  #kacheln { flex: 0 0 200px; max-height: 62vh; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; }
+  #kacheln .gruppe { grid-column: 1 / -1; margin: 2px 0 0; }
+  #kacheln button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 64px; padding: 6px 4px; white-space: normal; font-size: .85em; }
+  .bild { width: 100% !important; height: 26px !important; min-height: 0 !important; flex: none !important; background: none !important; border: 0 !important; }
+  .bild path { fill: none; stroke: currentColor; stroke-width: 5; vector-effect: non-scaling-stroke; }
+  @media (max-width: 600px) { #kacheln { flex: 1 1 100%; max-height: 34vh; grid-template-columns: repeat(3, 1fr); } }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .chips span { padding: 2px 10px; border-radius: 20px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); font-size: .85em; }
   .auto { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; border: 2px solid #fb8c00; }
   .auto > div { flex: 1 1 200px; }
   .auto small { display: block; opacity: .8; }
@@ -404,18 +487,20 @@ class DccGleisplanKarte extends HTMLElement {
     const gruppen = ['Gerade', 'Bogen', 'Weiche'];
     let palette = '';
     for (const g of gruppen) {
-      palette += `<span class="gruppe">${g}</span>`;
+      palette += `<b class="gruppe">${g}</b>`;
       for (const d of KATALOG.filter((x) => x.gruppe === g)) {
-        palette += `<button class="pal" data-k="${d.k}">${d.name}</button>`;
+        palette += `<button class="pal" data-k="${d.k}">${teilBild(d.k)}<span>${d.name}</span></button>`;
       }
     }
-    palette += '<span class="gruppe">Signal</span>';
+    palette += '<b class="gruppe">Frei</b><button id="flex"><span>Flexgleis</span></button><button id="freiG"><span>Gerade frei</span></button>';
+    palette += '<label class="gruppe">Länge <input id="freiL" type="number" min="30" max="3000" value="450" inputmode="numeric"> mm</label>';
+    palette += '<b class="gruppe">Signal</b>';
     for (const [k, d] of Object.entries(SIGNALE)) palette += `<button class="pal" data-sk="${k}">${d.name}</button>`;
     this.shadowRoot.innerHTML = `
       <style>${GP_STIL}</style>
       <ha-card>
         <div id="offline" class="offline">Zentrale offline – Weichen lassen sich nicht schalten. Den Plan kannst du trotzdem bearbeiten.</div>
-        <div id="auto" class="auto" hidden><div><b id="autoJetzt"></b><small id="autoDanach"></small></div><button id="autoPause">Pause</button><button id="autoStop" class="rot">Stop</button></div>
+        <div id="auto" class="auto" hidden><div><b id="autoJetzt"></b><small id="autoDanach"></small><div id="autoLoks" class="chips"></div></div><button id="autoPause">Pause</button><button id="autoStop" class="rot">Stop</button></div>
         <div class="leiste">
           <button id="mBearb" class="an">Bearbeiten</button>
           <button id="mBetrieb">Betrieb</button>
@@ -434,7 +519,6 @@ class DccGleisplanKarte extends HTMLElement {
               <option value="2">am neuen Teil: Abzweig</option>
             </select>
           </div>
-          <div class="leiste scroll">${palette}</div>
           <div class="leiste" id="auswahl" style="display:none">
             <span id="auswahlText"></span>
             <span id="adrFeld">
@@ -463,6 +547,7 @@ class DccGleisplanKarte extends HTMLElement {
             </div>
           </div>
           <svg id="svg" xmlns="http://www.w3.org/2000/svg" viewBox="-1500 -1000 3000 2000"><g id="inhalt"></g></svg>
+          <div id="kacheln">${palette}</div>
         </div>
         <div class="ver">Gleisplan-Karte ${KARTEN_VERSION}</div>
       </ha-card>`;
@@ -470,7 +555,7 @@ class DccGleisplanKarte extends HTMLElement {
     const q = (id) => this.shadowRoot.getElementById(id);
     this._e = {};
     ['offline', 'mBearb', 'mBetrieb', 'undo', 'fit', 'zin', 'zout', 'save', 'editLeiste', 'seite', 'ende', 'auswahl',
-     'auswahlText', 'adrFeld', 'wahl', 'wahl2', 'adr', 'spalte', 'eintraege', 'neu', 'neuForm', 'nName', 'nTyp', 'nAdr', 'nAdr2', 'nOk', 'nAb', 'adr2Feld', 'adr2', 'inv', 'spiegelFeld', 'spiegel', 'verschieben', 'loeschen',
+     'auswahlText', 'adrFeld', 'wahl', 'wahl2', 'adr', 'spalte', 'eintraege', 'neu', 'neuForm', 'nName', 'nTyp', 'nAdr', 'nAdr2', 'nOk', 'nAb', 'kacheln', 'flex', 'freiG', 'freiL', 'autoLoks', 'adr2Feld', 'adr2', 'inv', 'spiegelFeld', 'spiegel', 'verschieben', 'loeschen',
      'info', 'svg', 'inhalt', 'auto', 'autoJetzt', 'autoDanach', 'autoPause', 'autoStop']
       .forEach((id) => (this._e[id] = q(id)));
     const e = this._e;
@@ -511,6 +596,15 @@ class DccGleisplanKarte extends HTMLElement {
     e.adr2.addEventListener('change', () => this._setzeAdresse2());
     e.spiegel.addEventListener('change', () => this._setzeSpiegel());
     e.verschieben.addEventListener('click', () => this._verschiebeStart());
+    e.freiG.addEventListener('click', () => {
+      const l = Math.round(Number(e.freiL.value));
+      if (l >= 30 && l <= 3000) this._setze(`G:${l}`); else this._hinweis('Länge von 30 bis 3000 mm eingeben.');
+    });
+    e.flex.addEventListener('click', () => {
+      if (!this._selC) { this._hinweis('Erst das erste freie Ende antippen, dann „Flexgleis“.'); return; }
+      this._flexVon = this._selC;
+      this._hinweis('Jetzt das zweite freie Ende antippen.');
+    });
     for (const b of this.shadowRoot.querySelectorAll('.pal')) {
       b.addEventListener('click', () => (b.dataset.sk ? this._waehleSignal(b.dataset.sk) : this._setze(b.dataset.k)));
     }
@@ -618,7 +712,7 @@ class DccGleisplanKarte extends HTMLElement {
     if (s.t === 'f') return `${lok}: F${s.n} ${['aus', 'ein', 'kurz'][s.v]}`;
     if (s.t === 'sensor') {
       const q = this._hass.states[s.e];
-      return `Warten auf ${(q && q.attributes.friendly_name) || s.e}`;
+      return `Warten auf ${s.name || (q && q.attributes.friendly_name) || s.e}`;
     }
     return `${s.v} s warten`;
   }
@@ -636,6 +730,17 @@ class DccGleisplanKarte extends HTMLElement {
     const n = a.schritte[st.danach];
     e.autoJetzt.textContent = `${pause ? 'Pause' : 'Jetzt'}: ${this._schrittText(s)}${zeit}`;
     e.autoDanach.textContent = `Danach: ${n ? this._schrittText(n) : 'Ende'}`;
+    // Welche Loks fahren gerade? Aus den bisherigen Schritten abgeleitet
+    const faehrt = new Map();
+    a.schritte.slice(0, st.schritt + 1).forEach((x, i) => {
+      if (x.t === 'halt' || (x.t === 'rampe' && !x.v) || (x.t === 'fahr' && x.d && i < st.schritt)) faehrt.delete(x.a);
+      else if (x.t === 'fahr' || x.t === 'rampe') faehrt.set(x.a, x);
+    });
+    e.autoLoks.replaceChildren(...(pause ? [] : [...faehrt.values()]).map((x) => {
+      const c = document.createElement('span');
+      c.textContent = `${this._autoLoks[x.a] || `Lok ${x.a}`} ${x.r === 0 ? '←' : '→'} ${x.v} %`;
+      return c;
+    }));
     e.autoPause.textContent = pause ? 'Weiter' : 'Pause';
     e.autoPause.disabled = e.autoStop.disabled = this._online === false;
   }
@@ -670,6 +775,8 @@ class DccGleisplanKarte extends HTMLElement {
     this._e.mBearb.classList.toggle('an', m === 'bearbeiten');
     this._e.mBetrieb.classList.toggle('an', m === 'betrieb');
     this._e.editLeiste.style.display = m === 'bearbeiten' ? 'block' : 'none';
+    this._e.kacheln.style.display = m === 'bearbeiten' ? '' : 'none';
+    this._flexVon = null;
     this._hinweis(m === 'betrieb' ? 'Weiche antippen, um sie zu schalten.' : 'Freies Ende (gelber Kreis) antippen, dann ein Gleisteil wählen.');
     this._zeichne();
   }
@@ -833,7 +940,7 @@ class DccGleisplanKarte extends HTMLElement {
     e.auswahl.style.display = ob ? 'flex' : 'none';
     if (!ob) return;
     if (ob.art === 'teil') {
-      const d = KAT[ob.o.t];
+      const d = teilDef(ob.o.t);
       e.auswahlText.textContent = `${d ? d.gruppe : 'Teil'} ${d ? d.name : ''}`;
       const weiche = d && d.typ === 'w';
       e.adrFeld.style.display = weiche ? 'inline' : 'none';
@@ -908,6 +1015,26 @@ class DccGleisplanKarte extends HTMLElement {
     this._selC = { pid: teil.i, k: nextK };
     this._hinweis('');
     this._zeichne();
+  }
+
+  _flexBauen(von, nach) {
+    const offen = this._verbindungen().offen;
+    const finde = (q) => offen.find((x) => x.pid === q.pid && x.k === q.k);
+    const a = finde(von), b = finde(nach);
+    this._flexVon = null;
+    if (!a || !b || a.pid === b.pid && a.k === b.k) return false;
+    const f = flexPlanen(a, b);
+    if (!f) { this._hinweis('Zwischen diesen Enden passt kein Flexgleis (mindestens 300 mm Radius).'); return true; }
+    // _setze hängt ein Teil am gewählten Ende an; Flexgleise immer mit Anschluss 0
+    const ak = this._ak;
+    this._ak = 0;
+    this._selC = von;
+    this._setze(f.key);
+    this._ak = ak;
+    this._selC = null;
+    this._hinweis(f.radius > 19000 ? 'Flexgleis gesetzt (gerade).' : `Flexgleis gesetzt, Radius ${Math.round(f.radius)} mm.${f.radius < 600 ? ' Achtung: enger als R1.' : ''}`);
+    this._zeichne();
+    return true;
   }
 
   _loescheAuswahl() {
@@ -1218,6 +1345,7 @@ class DccGleisplanKarte extends HTMLElement {
       }
       if (cEl) {
         const [pid, k] = cEl.dataset.c.split(':').map(Number);
+        if (this._flexVon && this._flexBauen(this._flexVon, { pid, k })) return;
         this._selC = { pid, k };
         this._sel = null;
         this._hinweis('Jetzt ein Gleisteil wählen.');
@@ -1250,5 +1378,5 @@ if (typeof customElements !== 'undefined') {
   });
 }
 if (typeof module !== 'undefined') {
-  module.exports = { KATALOG, SIGNALE, lokalGeo, weltConns, platziereAn, verbindungen, ausdehnung, svgInhalt, norm, zubehoerListe, sigZustand, adrOk };
+  module.exports = { flexPlanen, KATALOG, SIGNALE, lokalGeo, weltConns, platziereAn, verbindungen, ausdehnung, svgInhalt, norm, zubehoerListe, sigZustand, adrOk };
 }

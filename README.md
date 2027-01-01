@@ -162,26 +162,40 @@ Während ein Ablauf läuft, zeigt die Gleisplan-Karte "Jetzt" und "Danach" mit P
 
 Die Decoder-Verzögerung (CV3/CV4) wirkt zusätzlich zur Rampe.
 
-### HA-Sensoren
+### HA-Sensoren und eigene Auslöser
 
-Für den Schritt "Auf Sensor warten" muss HA die Meldungen weiterleiten. Dazu eine Automation anlegen und alle genutzten Sensoren eintragen:
+"Auf Sensor warten" kann Fenstersensoren sowie eigene Auslöser aus jeder Entität nutzen (z. B. Taster einer Fernbedienung). Bei `event.`-Entitäten zählt der `event_type`, sonst der Zustand. Die Auslöser speichert HA je Benutzer.
+
+Diese Automation leitet alle in Abläufen verwendeten Entitäten weiter. Nur den Namen des Sensors "Automatik liste" eintragen:
 
 ```yaml
 alias: DCC Sensoren weiterleiten
 mode: queued
+max: 20
 triggers:
-  - trigger: state
-    entity_id:
-      - binary_sensor.dein_sensor
-    to: ["on", "off"]
+  - trigger: event
+    event_type: state_changed
+conditions:
+  - condition: template
+    value_template: >
+      {% set d = trigger.event.data %}
+      {% set liste = state_attr('sensor.DEINE_AUTOMATIK_LISTE', 'liste') or [] %}
+      {% set genutzt = liste | map(attribute='schritte') | sum(start=[]) | selectattr('t', 'eq', 'sensor') | map(attribute='e') | list %}
+      {{ d.entity_id in genutzt and d.old_state is not none and d.new_state is not none and d.old_state.state != d.new_state.state }}
 actions:
   - action: mqtt.publish
     data:
-      topic: "dcc/sensor/{{ trigger.entity_id }}"
-      payload: "{{ trigger.to_state.state }}"
+      topic: "dcc/sensor/{{ trigger.event.data.entity_id }}"
+      payload: >
+        {% set n = trigger.event.data.new_state %}
+        {{ n.attributes.event_type if n.entity_id.startswith('event.') else n.state }}
 ```
 
 Funksensoren melden verzögert und erfassen eine schnelle Durchfahrt eventuell nicht. Vor dem Einsatz mit langsamer Fahrt testen.
+
+## Gleisplan: Flexgleis und freie Gerade
+
+Flexgleis: erstes freies Ende antippen, "Flexgleis", zweites freies Ende antippen. Es entsteht ein Verlauf mit überall gleichem Radius. "Gerade frei" setzt eine Gerade mit 30 bis 3000 mm.
 
 ## MQTT-Topics
 

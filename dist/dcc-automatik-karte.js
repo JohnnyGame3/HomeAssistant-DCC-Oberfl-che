@@ -35,6 +35,15 @@ const HTML = `<style>
   <div id="kopf" class="zeile" hidden><input id="name" maxlength="30" placeholder="Name des Ablaufs"><label><input type="checkbox" id="endlos"> endlos wiederholen</label></div>
   <ol id="schritte"></ol>
   <div id="fuss" class="zeile" hidden><button id="dazu">Schritt hinzufügen</button><button id="speichern" class="haupt">Speichern</button><button id="abbrechen">Abbrechen</button><button id="loeschen">Ablauf löschen</button></div>
+  <details style="margin-top:12px"><summary>Eigene Auslöser (Taster, Fernbedienung, beliebige Entität)</summary>
+    <div class="zeile" style="margin-top:8px">
+      <input id="aName" placeholder="Name, z. B. Taste doppelt" maxlength="30">
+      <input id="aEnt" list="aEnts" placeholder="Entität suchen" style="flex:1;min-width:200px"><datalist id="aEnts"></datalist>
+      <input id="aWert" list="aWerte" placeholder="Wert (leer = jede Meldung)" maxlength="30"><datalist id="aWerte"></datalist>
+      <button id="aNimm">Letzten Wert übernehmen</button><button id="aOk" class="haupt">Auslöser speichern</button>
+    </div>
+    <div id="aJetzt" style="margin:6px 0"></div><div id="aListe"></div>
+  </details>
 </ha-card>`;
 
 class DccAutomatikKarte extends HTMLElement {
@@ -51,6 +60,22 @@ class DccAutomatikKarte extends HTMLElement {
     q('kopie').onclick = () => {
       const a = this._ablauf();
       this._oeffne({ ...a, id: 0, name: `${a.name} (Kopie)`.slice(0, 30) });
+    };
+    this._ausloeser = [];
+    q('aEnt').onfocus = () => q('aEnts').replaceChildren(...Object.values(this._hass.states).map((s) => new Option(s.attributes.friendly_name || s.entity_id, s.entity_id)));
+    q('aEnt').onchange = () => {
+      const s = this._hass.states[q('aEnt').value];
+      const werte = !s ? [] : s.attributes.event_types || s.attributes.options || [...new Set([s.state, 'on', 'off'])];
+      q('aWerte').replaceChildren(...werte.map((w) => new Option(w, w)));
+      q('aWert').value = '';
+      this._zeigeMeldung();
+    };
+    q('aNimm').onclick = () => { q('aWert').value = this._letzter(q('aEnt').value) || ''; };
+    q('aOk').onclick = () => {
+      const e = q('aEnt').value.trim(), name = q('aName').value.trim();
+      if (!name || !this._hass.states[e] || e.length > 63) { q('aJetzt').textContent = 'Bitte Name und eine vorhandene Entität angeben.'; return; }
+      this._merke([...this._ausloeser.filter((x) => x.name !== name), { name, e, w: q('aWert').value.trim() }]);
+      q('aName').value = '';
     };
     q('start').onclick = () => this._pub('cmd', { cmd: 'start', id: this._id });
     q('pause').onclick = () => this._pub('cmd', { cmd: this._st.zustand === 'pause' ? 'weiter' : 'pause' });
@@ -90,7 +115,9 @@ class DccAutomatikKarte extends HTMLElement {
   disconnectedCallback() { clearInterval(this._takt); }
 
   set hass(h) {
+    const erstes = !this._hass;
     this._hass = h;
+    if (erstes && h.callWS) this._ladeAusloeser();
     let liste = null, st = null, stZeit = 0, weichen = [];
     const loks = [], sensoren = [];
     for (const s of Object.values(h.states)) {
@@ -114,6 +141,51 @@ class DccAutomatikKarte extends HTMLElement {
     if (this._entwurf) this._zeigeStatus(); else this._zeige();
   }
 
+  // Wert, den die Weiterleitung an die Zentrale schickt
+  _letzter(e) {
+    const s = this._hass.states[e];
+    return s ? (e.startsWith('event.') ? s.attributes.event_type : s.state) : '';
+  }
+
+  _zeigeMeldung() {
+    const e = this._q('aEnt').value, s = this._hass && this._hass.states[e];
+    if (s) this._q('aJetzt').textContent = `Letzte Meldung: ${this._letzter(e) || '–'} (${new Date(s.last_changed || s.last_updated).toLocaleTimeString()})`;
+  }
+
+  // Eigene Auslöser speichert Home Assistant je Benutzer
+  async _ladeAusloeser() {
+    try {
+      const r = await this._hass.callWS({ type: 'frontend/get_user_data', key: 'dcc_ausloeser' });
+      this._ausloeser = (r && r.value) || [];
+    } catch (err) { console.warn('Auslöser nicht ladbar', err); this._ausloeser = null; }
+    this._zeigeAusloeser();
+  }
+
+  async _merke(liste) {
+    if (this._ausloeser === null) { this._q('aJetzt').textContent = 'Auslöser konnten nicht geladen werden, bitte Seite neu laden.'; return; }
+    try {
+      await this._hass.callWS({ type: 'frontend/set_user_data', key: 'dcc_ausloeser', value: liste });
+      this._ausloeser = liste;
+    } catch (err) { this._q('aJetzt').textContent = 'Speichern fehlgeschlagen.'; return; }
+    this._zeigeAusloeser();
+    if (this._entwurf) this._zeige();
+  }
+
+  _zeigeAusloeser() {
+    this._q('aListe').replaceChildren(...(this._ausloeser || []).map((x) => {
+      const z = document.createElement('div');
+      z.className = 'zeile';
+      const t = document.createElement('span');
+      t.textContent = `${x.name}: ${x.e} = ${x.w || 'jede Meldung'}`;
+      const b = document.createElement('button');
+      b.textContent = '✕';
+      b.setAttribute('aria-label', `${x.name} entfernen`);
+      b.onclick = () => this._merke(this._ausloeser.filter((y) => y !== x));
+      z.append(t, b);
+      return z;
+    }));
+  }
+
   _q(id) { return this.shadowRoot.getElementById(id); }
   _ablauf() { return this._liste.find((a) => a.id === this._id); }
   _pub(rest, daten) { this._hass.callService('mqtt', 'publish', { topic: `${this._cfg.basis}/auto/${rest}`, payload: JSON.stringify(daten) }); }
@@ -121,6 +193,7 @@ class DccAutomatikKarte extends HTMLElement {
   _lokName(adr) { return (this._loks.find((l) => l.adr === adr) || {}).name || `Lok ${adr}`; }
   _weicheName(adr) { return (this._weichen.find((w) => Number(w.a) === adr) || {}).n || `Weiche ${adr}`; }
 
+  _wert(s) { return s.w !== undefined ? s.w : s.n ? 'on' : 'off'; }
   _sensorName(e) { return (this._sensoren.find((x) => x[0] === e) || [e, e])[1]; }
 
   _text(s) {
@@ -128,7 +201,7 @@ class DccAutomatikKarte extends HTMLElement {
     if (s.t === 'bis') return 'Ende der Wiederholung';
     if (s.t === 'warte' && s.m > s.v) return `${s.v} bis ${s.m} s warten (Zufall)`;
     if (s.t === 'rampe') return `${this._lokName(s.a)}: in ${s.d} s ${s.r === 0 ? 'rückwärts ' : ''}auf ${s.v} %`;
-    if (s.t === 'sensor') return `Warten, bis ${this._sensorName(s.e)} ${s.n ? 'offen / ein' : 'geschlossen / aus'} meldet (max. ${s.v} s)`;
+    if (s.t === 'sensor') return `Warten auf ${s.name || `${this._sensorName(s.e)}: ${this._wert(s) || 'jede Meldung'}`} (max. ${s.v} s)`;
     if (s.t === 'w') return `${this._weicheName(s.a)}: ${s.v ? 'gerade / Fahrt' : 'Abzweig / Halt'}`;
     if (s.t === 'fahr') return `${this._lokName(s.a)}: ${s.r === 0 ? 'rückwärts' : 'vorwärts'} mit ${s.v} %${s.d ? `, ${s.d} s lang, dann Halt` : ', fährt weiter'}`;
     if (s.t === 'halt') return `${this._lokName(s.a)}: anhalten`;
@@ -196,7 +269,7 @@ class DccAutomatikKarte extends HTMLElement {
     wahl(Object.entries(ARTEN), s.t, (t) => {
       const start = {
         w: { a: Number((this._weichen[0] || { a: 1 }).a), v: 1 }, fahr: { a: lok(), v: 30, r: 1, d: 10 },
-        halt: { a: lok() }, rampe: { a: lok(), v: 30, r: 1, d: 5 }, sensor: { e: (this._sensoren[0] || [''])[0], n: 0, v: 60 }, f: { a: lok(), n: 0, v: 1 }, warte: { v: 10 }, bis: {},
+        halt: { a: lok() }, rampe: { a: lok(), v: 30, r: 1, d: 5 }, sensor: { e: (this._sensoren[0] || [''])[0], w: 'off', v: 60 }, f: { a: lok(), n: 0, v: 1 }, warte: { v: 10 }, bis: {},
       }[t];
       // Eine Wiederholung wird gleich als Anfang, Inhalt und Ende angelegt
       if (t === 'von') liste.splice(i, 1, { t, v: 3 }, { t: 'warte', v: 5 }, { t: 'bis' });
@@ -207,8 +280,19 @@ class DccAutomatikKarte extends HTMLElement {
       wahl(this._weichen.map((w) => [w.a, w.n || `Weiche ${w.a}`]), s.a, (v) => { s.a = Number(v); });
       wahl([[1, 'gerade / Fahrt'], [0, 'Abzweig / Halt']], s.v, (v) => { s.v = Number(v); });
     } else if (s.t === 'sensor') {
-      wahl(this._sensoren, s.e, (v) => { s.e = v; });
-      wahl([[0, 'geschlossen / aus (Magnet da)'], [1, 'offen / ein']], s.n, (v) => { s.n = Number(v); });
+      const eigene = this._ausloeser || [];
+      const paare = [
+        ...eigene.map((x, k) => [`a${k}`, x.name]),
+        ...this._sensoren.flatMap(([e, n]) => [[`off|${e}`, `${n}: geschlossen / aus`], [`on|${e}`, `${n}: offen / ein`]]),
+      ];
+      const k = eigene.findIndex((x) => x.name === s.name && x.e === s.e);
+      const wert = k >= 0 ? `a${k}` : `${this._wert(s)}|${s.e}`;
+      if (!paare.some((p) => p[0] === wert)) paare.unshift([wert, s.name || (s.e ? `${s.e}: ${this._wert(s)}` : 'Sensor wählen')]);
+      wahl(paare, wert, (v) => {
+        delete s.n;
+        if (/^a\d+$/.test(v)) { const x = eigene[Number(v.slice(1))]; Object.assign(s, { e: x.e, w: x.w, name: x.name }); }
+        else { const i = v.indexOf('|'); Object.assign(s, { w: v.slice(0, i), e: v.slice(i + 1) }); delete s.name; }
+      });
       zahl('v', 1, 3600, 's höchstens');
     } else if (!['warte', 'von', 'bis'].includes(s.t)) {
       wahl(this._loks.map((l) => [l.adr, l.name]), s.a, (v) => { s.a = Number(v); this._zeige(); });
@@ -271,6 +355,7 @@ class DccAutomatikKarte extends HTMLElement {
 
   _zeigeStatus() {
     if (!this._st) return;
+    this._zeigeMeldung();
     const { zustand, id, schritt, rest, meldung } = this._st;
     const aktiv = zustand !== 'aus';
     const a = this._liste.find((x) => x.id === id);
@@ -279,7 +364,7 @@ class DccAutomatikKarte extends HTMLElement {
       const r = zustand === 'pause' ? rest : Math.max(0, Math.round(rest - (Date.now() - this._stZeit) / 1000));
       const n = a.schritte[this._st.danach];
       const warte = a.schritte[schritt] && (a.schritte[schritt].t === 'warte' || a.schritte[schritt].d) ? ` (noch ${r} s)`
-        : a.schritte[schritt] && a.schritte[schritt].t === 'sensor' ? ` (wartet auf ${this._sensorName(a.schritte[schritt].e)}, noch max. ${r} s)` : '';
+        : a.schritte[schritt] && a.schritte[schritt].t === 'sensor' ? ` (wartet auf ${a.schritte[schritt].name || this._sensorName(a.schritte[schritt].e)}, noch max. ${r} s)` : '';
       text = `${zustand === 'pause' ? 'Pause' : 'Läuft'}: ${a.name}${warte}. Danach: ${n ? this._text(n) : 'Ende'}`;
     }
     if (!this._online) text = 'Keine Verbindung zur Zentrale (neue Firmware aufgespielt und online?)';
