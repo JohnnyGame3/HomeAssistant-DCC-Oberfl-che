@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 // Katalog (LGB: R1 600 mm, R2 780 mm, R3 1195 mm, R5 2320 mm Radius der Gleismitte)
 // ---------------------------------------------------------------------------
-const KARTEN_VERSION = 'v6 (Spalte mit Weichen und Signalen)';
+const KARTEN_VERSION = 'v8 (Automatik mit Wiederholung)';
 console.info('%c DCC Gleisplan-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 const KATALOG = [
@@ -282,6 +282,24 @@ function svgInhalt(plan, o) {
   return gleise + signale + labels + hits + sigHits + conns;
 }
 
+// Markiert das Ziel des nächsten Weichen-/Signalschritts der Automatik
+function autoMarke(plan, s) {
+  if (!s) return '';
+  let out = '';
+  for (const t of plan.teile) {
+    const g = lokalGeo(t.t, t.s);
+    if (!g.weiche || t.a !== s.a) continue;
+    const gerade = weichePhysGerade(t, { [String(s.a)]: s.v ? 1 : 0 });
+    out += `<g class="automarke" transform="translate(${r2(t.x)} ${r2(t.y)}) rotate(${r2(t.r)})"><path d="${g.wege[gerade ? 0 : 1]}"/></g>`;
+    const m = weltPunkt(t, g.conns[1].x * 0.5, 0);
+    out += `<circle class="automarke" cx="${r2(m.x)}" cy="${r2(m.y)}" r="220"/>`;
+  }
+  for (const q of plan.signale || []) {
+    if (q.a === s.a || q.a2 === s.a) out += `<circle class="automarke" cx="${r2(q.x)}" cy="${r2(q.y - 125)}" r="210"/>`;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Karte
 // ---------------------------------------------------------------------------
@@ -314,6 +332,14 @@ const GP_STIL = `
   #eintraege, #neuForm { display: flex; flex-direction: column; gap: 4px; }
   #neuForm input, #neuForm select { width: 100%; }
   [hidden] { display: none !important; }
+  .auto { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; border: 2px solid #fb8c00; }
+  .auto > div { flex: 1 1 200px; }
+  .auto small { display: block; opacity: .8; }
+  .automarke path, circle.automarke { fill: none; stroke: #fb8c00; pointer-events: none; animation: blink 1.2s ease-in-out infinite; }
+  .automarke path { stroke-width: 34; stroke-dasharray: 70 50; }
+  circle.automarke { stroke-width: 24; }
+  @keyframes blink { 50% { opacity: .2; } }
+  @media (prefers-reduced-motion: reduce) { .automarke path, circle.automarke { animation: none; } }
   .eintrag { display: flex; gap: 4px; }
   .eintrag button { padding: 6px 8px; }
   .eintrag .wahlKnopf { flex: 1; min-width: 0; text-align: left; white-space: normal; }
@@ -389,6 +415,7 @@ class DccGleisplanKarte extends HTMLElement {
       <style>${GP_STIL}</style>
       <ha-card>
         <div id="offline" class="offline">Zentrale offline – Weichen lassen sich nicht schalten. Den Plan kannst du trotzdem bearbeiten.</div>
+        <div id="auto" class="auto" hidden><div><b id="autoJetzt"></b><small id="autoDanach"></small></div><button id="autoPause">Pause</button><button id="autoStop" class="rot">Stop</button></div>
         <div class="leiste">
           <button id="mBearb" class="an">Bearbeiten</button>
           <button id="mBetrieb">Betrieb</button>
@@ -444,10 +471,12 @@ class DccGleisplanKarte extends HTMLElement {
     this._e = {};
     ['offline', 'mBearb', 'mBetrieb', 'undo', 'fit', 'zin', 'zout', 'save', 'editLeiste', 'seite', 'ende', 'auswahl',
      'auswahlText', 'adrFeld', 'wahl', 'wahl2', 'adr', 'spalte', 'eintraege', 'neu', 'neuForm', 'nName', 'nTyp', 'nAdr', 'nAdr2', 'nOk', 'nAb', 'adr2Feld', 'adr2', 'inv', 'spiegelFeld', 'spiegel', 'verschieben', 'loeschen',
-     'info', 'svg', 'inhalt']
+     'info', 'svg', 'inhalt', 'auto', 'autoJetzt', 'autoDanach', 'autoPause', 'autoStop']
       .forEach((id) => (this._e[id] = q(id)));
     const e = this._e;
 
+    e.autoPause.addEventListener('click', () => this._autoBefehl(this._autoSt.zustand === 'pause' ? 'weiter' : 'pause'));
+    e.autoStop.addEventListener('click', () => this._autoBefehl('stop'));
     e.mBearb.addEventListener('click', () => this._setzeModus('bearbeiten'));
     e.mBetrieb.addEventListener('click', () => this._setzeModus('betrieb'));
     e.undo.addEventListener('click', () => this._rueckgaengig());
@@ -539,6 +568,76 @@ class DccGleisplanKarte extends HTMLElement {
     const se = this._hass.states[this._cfg.status_entity];
     const online = !se || se.state === 'online';
     if (online !== this._online) { this._online = online; this._e.offline.style.display = online ? 'none' : 'block'; }
+    this._autoLesen();
+  }
+
+  // ---------------------------------------------------------------- Automatik
+  connectedCallback() { this._takt = setInterval(() => this._autoText(), 1000); }
+  disconnectedCallback() { clearInterval(this._takt); }
+
+  _autoBefehl(cmd) {
+    this._hass.callService('mqtt', 'publish', { topic: `${this._cfg.basis}/auto/cmd`, payload: JSON.stringify({ cmd }) });
+  }
+
+  _autoLesen() {
+    let liste = [], st = null, zeit = 0;
+    const loks = {};
+    for (const s of Object.values(this._hass.states)) {
+      const a = s.attributes || {};
+      if (a.dcc_auto_liste) liste = a.liste || [];
+      else if (a.dcc_auto_status) { st = a; zeit = Date.parse(s.last_updated); }
+      else if (a.dcc_info) loks[Number(a.adr)] = a.name;
+    }
+    const ablauf = st && st.zustand !== 'aus' ? liste.find((x) => x.id === st.id) : null;
+    const key = JSON.stringify([ablauf, st && [st.zustand, st.schritt, st.rest, st.z]]);
+    this._autoLoks = loks;
+    if (key === this._autoKey) return;
+    this._autoKey = key;
+    Object.assign(this, { _ablauf: ablauf, _autoSt: st, _autoZeit: zeit, _autoWeiche: null });
+    if (ablauf) {
+      const n = ablauf.schritte.length;
+      for (let k = 1; k <= n; k++) {
+        const i = st.schritt + k;
+        if (i >= n && !ablauf.endlos) break;
+        if (ablauf.schritte[i % n].t === 'w') { this._autoWeiche = ablauf.schritte[i % n]; break; }
+      }
+    }
+    this._autoText();
+    this._zeichne();
+  }
+
+  _schrittText(s) {
+    const lok = this._autoLoks[s.a] || `Lok ${s.a}`;
+    const w = (this._liste || []).find((x) => Number(x.a) === s.a);
+    const name = (w && w.n) || `Weiche ${s.a}`;
+    if (s.t === 'w') return `${name} → ${s.v ? 'gerade / Fahrt' : 'Abzweig / Halt'}`;
+    if (s.t === 'fahr') return `${lok} fährt ${s.r === 0 ? 'rückwärts' : 'vorwärts'}`;
+    if (s.t === 'von' || s.t === 'bis') return 'Wiederholung';
+    if (s.t === 'halt') return `${lok} hält an`;
+    if (s.t === 'rampe') return `${lok} ${s.v ? `geht auf ${s.v} %` : 'bremst bis zum Halt'}`;
+    if (s.t === 'f') return `${lok}: F${s.n} ${['aus', 'ein', 'kurz'][s.v]}`;
+    if (s.t === 'sensor') {
+      const q = this._hass.states[s.e];
+      return `Warten auf ${(q && q.attributes.friendly_name) || s.e}`;
+    }
+    return `${s.v} s warten`;
+  }
+
+  _autoText() {
+    if (!this._built) return;
+    const a = this._ablauf, st = this._autoSt, e = this._e;
+    e.auto.hidden = !a;
+    if (!a) return;
+    const s = a.schritte[st.schritt];
+    if (!s) return;
+    const pause = st.zustand === 'pause';
+    const rest = pause ? st.rest : Math.max(0, Math.round(st.rest - (Date.now() - this._autoZeit) / 1000));
+    const zeit = s.t === 'warte' || s.d ? ` · noch ${rest} s` : s.t === 'sensor' ? ` · max. ${rest} s` : '';
+    const n = a.schritte[st.danach];
+    e.autoJetzt.textContent = `${pause ? 'Pause' : 'Jetzt'}: ${this._schrittText(s)}${zeit}`;
+    e.autoDanach.textContent = `Danach: ${n ? this._schrittText(n) : 'Ende'}`;
+    e.autoPause.textContent = pause ? 'Weiter' : 'Pause';
+    e.autoPause.disabled = e.autoStop.disabled = this._online === false;
   }
 
   // ---------------------------------------------------------------- Zeichnen
@@ -552,7 +651,7 @@ class DccGleisplanKarte extends HTMLElement {
     const v = this._verbindungen();
     this._e.inhalt.innerHTML = svgInhalt(this._plan, {
       modus: this._modus, sel: this._sel, selC: this._selC, wz: this._wz, offen: v.offen,
-    });
+    }) + autoMarke(this._plan, this._autoWeiche);
     this._e.save.classList.toggle('an', this._dirty);
     this._e.save.textContent = this._dirty ? 'Speichern ●' : 'Speichern';
     this._e.undo.disabled = this._undo.length === 0;

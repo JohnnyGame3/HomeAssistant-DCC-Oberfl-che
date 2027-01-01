@@ -13,6 +13,8 @@ Fahren, Weichen und Signale schalten und Decoder programmieren, alles über MQTT
 - [Lok-Karte](#lok-karte)
 - [Gleisplan-Karte](#gleisplan-karte)
 - [CV-Karte](#cv-karte)
+- [Weichen-Karte](#weichen-karte)
+- [Automatik-Karte](#automatik-karte)
 - [MQTT-Topics](#mqtt-topics)
 - [Fehlersuche](#fehlersuche)
 - [Zugehörige Projekte](#zugehörige-projekte)
@@ -52,6 +54,13 @@ views:
     panel: true
     cards:
       - type: custom:dcc-cv-karte
+    type: panel
+  - title: Automatik
+    path: automatik
+    icon: mdi:play-circle-outline
+    panel: true
+    cards:
+      - type: custom:dcc-automatik-karte
 ```
 
 ### Optionen
@@ -141,6 +150,39 @@ Weichen und Signale anlegen, ändern, löschen und schalten. Die Liste liegt in 
 Handyseite und die Steuereinheit. Einträge, deren Name mit `Signal` beginnt, zeigen Halt / Fahrt. Der Gleisplan zeigt
 dieselbe Liste beim Bearbeiten links: dort anlegen, ändern, löschen und per Antippen in den Plan setzen.
 
+## Automatik-Karte
+
+```yaml
+type: custom:dcc-automatik-karte
+```
+
+Abläufe zusammenstellen, kopieren, starten, pausieren und stoppen. Abschnitte lassen sich wiederholen und Wartezeiten zufällig wählen. Ausgeführt werden sie in der Zentrale (passende Firmware nötig). Schritte lassen sich am Griff ≡ oder mit den Pfeilen umsortieren, jede Schrittart hat eine eigene Farbe. Eine Lok fährt, bis "Lok anhalten", eine Rampe auf 0 % oder die eingestellte Dauer sie stoppt.
+
+Während ein Ablauf läuft, zeigt die Gleisplan-Karte "Jetzt" und "Danach" mit Pause und Stop, und die nächste Weiche bzw. das nächste Signal blinkt.
+
+Die Decoder-Verzögerung (CV3/CV4) wirkt zusätzlich zur Rampe.
+
+### HA-Sensoren
+
+Für den Schritt "Auf Sensor warten" muss HA die Meldungen weiterleiten. Dazu eine Automation anlegen und alle genutzten Sensoren eintragen:
+
+```yaml
+alias: DCC Sensoren weiterleiten
+mode: queued
+triggers:
+  - trigger: state
+    entity_id:
+      - binary_sensor.dein_sensor
+    to: ["on", "off"]
+actions:
+  - action: mqtt.publish
+    data:
+      topic: "dcc/sensor/{{ trigger.entity_id }}"
+      payload: "{{ trigger.to_state.state }}"
+```
+
+Funksensoren melden verzögert und erfassen eine schnelle Durchfahrt eventuell nicht. Vor dem Einsatz mit langsamer Fahrt testen.
+
 ## MQTT-Topics
 
 **Home Assistant → Zentrale**
@@ -156,6 +198,8 @@ dieselbe Liste beim Bearbeiten links: dort anlegen, ändern, löschen und per An
 | `dcc/signal/<adr>/set` | Signalbegriff `0`–`255` (erweiterter Zubehördecoder) |
 | `dcc/prog/set` | Programmierauftrag (JSON) |
 | `dcc/funk/set` | Funk an Decoder |
+| `dcc/auto/set`, `dcc/auto/cmd` | Abläufe speichern und steuern |
+| `dcc/sensor/<entity_id>` | Sensormeldung für die Automatik |
 
 **Zentrale → Home Assistant**
 
@@ -166,6 +210,7 @@ dieselbe Liste beim Bearbeiten links: dort anlegen, ändern, löschen und per An
 | `dcc/weiche/<adr>`, `dcc/weichen` | Weichenzustände |
 | `dcc/prog/status` | Ergebnis der Programmierung |
 | `dcc/funk` | Funk an / aus |
+| `dcc/auto/liste`, `dcc/auto/status` | Abläufe und Stand der Automatik |
 | `dcc/strom`, `dcc/kurzschluss` | nur mit Stromsensor |
 
 ## Fehlersuche

@@ -19,3 +19,9 @@ views:
     cards:
       - type: custom:dcc-cv-karte
     type: panel
+  - title: Automatik
+    path: automatik
+    icon: mdi:play-circle-outline
+    panel: true
+    cards:
+      - type: custom:dcc-automatik-karte
