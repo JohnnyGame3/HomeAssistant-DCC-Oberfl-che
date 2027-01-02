@@ -14,7 +14,7 @@
  * Optionen: basis (Standard "dcc"), farbe (Akzentfarbe, Standard: Primärfarbe deines Themes), breit_ab (Breite in px für 2 Loks,
  *           Standard 680), status_entity (Status-Sensor der Zentrale, Standard "sensor.dcc_zentrale_status")
  */
-const KARTEN_VERSION = 'v15';
+const KARTEN_VERSION = 'v16';
 console.info('%c DCC Lok-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 // Symbole für die Funktionstasten (Material Design Icons, in Home Assistant enthalten)
@@ -56,6 +56,16 @@ function iconFuer(f) {
 const RAUTE_I = ['I', 'II'];
 const PLATZHALTER = '<svg viewBox="0 0 160 70" xmlns="http://www.w3.org/2000/svg"><g fill="#8d9096"><rect x="10" y="24" width="140" height="28" rx="6"/><rect x="96" y="8" width="44" height="22" rx="4"/><rect x="22" y="14" width="30" height="12" rx="3"/></g><g fill="#3d3f44"><circle cx="35" cy="58" r="9"/><circle cx="70" cy="58" r="9"/><circle cx="105" cy="58" r="9"/><circle cx="130" cy="58" r="9"/></g></svg>';
 
+// Schematische Loks zur Auswahl. Gespeichert wird nur "lok:<art>:#rrggbb" im Bild-Feld der Lok.
+const LOK_SYMBOLE = {
+  dampf_klein: ['Kleine Dampflok', '<rect x="28" y="50" width="104" height="5" rx="1" fill="#33363b"/><rect x="24" y="49" width="4" height="7" rx="1" fill="#33363b"/><rect x="132" y="49" width="4" height="7" rx="1" fill="#33363b"/><path d="M44 22h14l-3 7v7h-8v-7z" fill="#33363b"/><rect x="42" y="19" width="18" height="4" rx="2" fill="#33363b"/><circle cx="72" cy="28" r="6" fill="#b9bdc4"/><rect x="40" y="33" width="54" height="17" rx="2" fill="var(--lok)"/><rect x="36" y="33" width="8" height="17" rx="2" fill="#33363b"/><rect x="62" y="33" width="3" height="17" rx="0" fill="#b9bdc4"/><rect x="82" y="33" width="3" height="17" rx="0" fill="#b9bdc4"/><rect x="94" y="20" width="32" height="30" rx="2" fill="var(--lok)"/><rect x="90" y="15" width="40" height="6" rx="3" fill="#33363b"/><rect x="99" y="25" width="9" height="11" rx="2" fill="#dbeeff"/><rect x="112" y="25" width="9" height="11" rx="2" fill="#dbeeff"/><circle cx="56" cy="57" r="11" fill="#33363b"/><circle cx="56" cy="57" r="4.18" fill="#b9bdc4"/><circle cx="82" cy="57" r="11" fill="#33363b"/><circle cx="82" cy="57" r="4.18" fill="#b9bdc4"/><circle cx="112" cy="60" r="8" fill="#33363b"/><circle cx="112" cy="60" r="3.04" fill="#b9bdc4"/><path d="M56 57H82" stroke="#b9bdc4" stroke-width="2.5" stroke-linecap="round"/>'],
+  dampf_gross: ['Große Dampflok', '<rect x="8" y="50" width="144" height="5" rx="1" fill="#33363b"/><rect x="4" y="49" width="4" height="7" rx="1" fill="#33363b"/><rect x="152" y="49" width="4" height="7" rx="1" fill="#33363b"/><rect x="12" y="30" width="36" height="20" rx="2" fill="var(--lok)"/><path d="M13 30q17 -11 34 0z" fill="#33363b"/><rect x="16" y="36" width="28" height="2" rx="0" fill="#b9bdc4"/><rect x="52" y="18" width="26" height="32" rx="2" fill="var(--lok)"/><rect x="50" y="14" width="30" height="5" rx="2" fill="#33363b"/><rect x="57" y="23" width="7" height="10" rx="2" fill="#dbeeff"/><rect x="68" y="23" width="7" height="10" rx="2" fill="#dbeeff"/><rect x="78" y="28" width="62" height="16" rx="2" fill="var(--lok)"/><rect x="138" y="28" width="8" height="16" rx="2" fill="#33363b"/><rect x="126" y="14" width="9" height="14" rx="2" fill="#33363b"/><rect x="123" y="12" width="15" height="4" rx="2" fill="#33363b"/><circle cx="104" cy="27" r="5" fill="#b9bdc4"/><circle cx="90" cy="27" r="4" fill="var(--lok)"/><rect x="96" y="28" width="3" height="16" rx="0" fill="#b9bdc4"/><rect x="114" y="28" width="3" height="16" rx="0" fill="#b9bdc4"/><rect x="78" y="44" width="66" height="6" rx="2" fill="#33363b"/><circle cx="20" cy="62" r="6" fill="#33363b"/><circle cx="20" cy="62" r="2.2800000000000002" fill="#b9bdc4"/><circle cx="36" cy="62" r="6" fill="#33363b"/><circle cx="36" cy="62" r="2.2800000000000002" fill="#b9bdc4"/><circle cx="62" cy="61" r="7" fill="#33363b"/><circle cx="62" cy="61" r="2.66" fill="#b9bdc4"/><circle cx="86" cy="57" r="11" fill="#33363b"/><circle cx="86" cy="57" r="4.18" fill="#b9bdc4"/><circle cx="108" cy="57" r="11" fill="#33363b"/><circle cx="108" cy="57" r="4.18" fill="#b9bdc4"/><circle cx="130" cy="57" r="11" fill="#33363b"/><circle cx="130" cy="57" r="4.18" fill="#b9bdc4"/><circle cx="148" cy="63" r="5" fill="#33363b"/><circle cx="148" cy="63" r="1.9" fill="#b9bdc4"/><path d="M86 57H130" stroke="#b9bdc4" stroke-width="2.5" stroke-linecap="round"/>'],
+  diesel_klein: ['Kleine Diesellok', '<rect x="32" y="50" width="96" height="5" rx="1" fill="#33363b"/><rect x="28" y="49" width="4" height="7" rx="1" fill="#33363b"/><rect x="128" y="49" width="4" height="7" rx="1" fill="#33363b"/><rect x="40" y="18" width="34" height="32" rx="2" fill="var(--lok)"/><rect x="37" y="13" width="40" height="6" rx="3" fill="#33363b"/><rect x="45" y="23" width="11" height="12" rx="2" fill="#dbeeff"/><rect x="60" y="23" width="10" height="12" rx="2" fill="#dbeeff"/><path d="M74 30h42q6 0 6 6v14h-48z" fill="var(--lok)"/><rect x="100" y="18" width="5" height="12" rx="2" fill="#33363b"/><rect x="92" y="35" width="3" height="11" rx="1" fill="#33363b"/><rect x="99" y="35" width="3" height="11" rx="1" fill="#33363b"/><rect x="106" y="35" width="3" height="11" rx="1" fill="#33363b"/><rect x="113" y="35" width="3" height="11" rx="1" fill="#33363b"/><circle cx="120" cy="36" r="2.5" fill="#ffd54f"/><circle cx="56" cy="57" r="11" fill="#33363b"/><circle cx="56" cy="57" r="4.18" fill="#b9bdc4"/><circle cx="104" cy="57" r="11" fill="#33363b"/><circle cx="104" cy="57" r="4.18" fill="#b9bdc4"/><path d="M56 57H104" stroke="#b9bdc4" stroke-width="2.5" stroke-linecap="round"/>'],
+  diesel_gross: ['Große Diesellok', '<rect x="12" y="48" width="136" height="5" rx="1" fill="#33363b"/><rect x="8" y="47" width="4" height="7" rx="1" fill="#33363b"/><rect x="148" y="47" width="4" height="7" rx="1" fill="#33363b"/><path d="M16 48V31q0 -4 4 -4h22v21z" fill="var(--lok)"/><path d="M42 48V15q0 -3 3 -3h28q3 0 3 3v33z" fill="var(--lok)"/><path d="M76 48V25h62q6 0 6 7v16z" fill="var(--lok)"/><rect x="40" y="10" width="38" height="5" rx="2" fill="#33363b"/><rect x="47" y="18" width="11" height="11" rx="2" fill="#dbeeff"/><rect x="61" y="18" width="11" height="11" rx="2" fill="#dbeeff"/><rect x="96" y="21" width="18" height="4" rx="2" fill="#33363b"/><rect x="86" y="31" width="3" height="12" rx="1" fill="#33363b"/><rect x="93" y="31" width="3" height="12" rx="1" fill="#33363b"/><rect x="100" y="31" width="3" height="12" rx="1" fill="#33363b"/><rect x="107" y="31" width="3" height="12" rx="1" fill="#33363b"/><rect x="114" y="31" width="3" height="12" rx="1" fill="#33363b"/><rect x="121" y="31" width="3" height="12" rx="1" fill="#33363b"/><rect x="128" y="31" width="3" height="12" rx="1" fill="#33363b"/><rect x="16" y="42" width="128" height="3" rx="0" fill="#b9bdc4"/><circle cx="141" cy="33" r="2.5" fill="#ffd54f"/><rect x="24" y="53" width="42" height="5" rx="2" fill="#33363b"/><rect x="94" y="53" width="42" height="5" rx="2" fill="#33363b"/><circle cx="30" cy="61" r="7" fill="#33363b"/><circle cx="30" cy="61" r="2.66" fill="#b9bdc4"/><circle cx="45" cy="61" r="7" fill="#33363b"/><circle cx="45" cy="61" r="2.66" fill="#b9bdc4"/><circle cx="60" cy="61" r="7" fill="#33363b"/><circle cx="60" cy="61" r="2.66" fill="#b9bdc4"/><circle cx="100" cy="61" r="7" fill="#33363b"/><circle cx="100" cy="61" r="2.66" fill="#b9bdc4"/><circle cx="115" cy="61" r="7" fill="#33363b"/><circle cx="115" cy="61" r="2.66" fill="#b9bdc4"/><circle cx="130" cy="61" r="7" fill="#33363b"/><circle cx="130" cy="61" r="2.66" fill="#b9bdc4"/>'],
+  elok_klein: ['Kleine E-Lok', '<rect x="24" y="50" width="112" height="5" rx="1" fill="#33363b"/><rect x="20" y="49" width="4" height="7" rx="1" fill="#33363b"/><rect x="136" y="49" width="4" height="7" rx="1" fill="#33363b"/><path d="M30 50V39q0 -6 6 -6h20v17z" fill="var(--lok)"/><path d="M104 50V33h20q6 0 6 6v11z" fill="var(--lok)"/><path d="M56 50V24q0 -5 5 -5h38q5 0 5 5v26z" fill="var(--lok)"/><rect x="54" y="17" width="52" height="5" rx="2" fill="#33363b"/><rect x="63" y="25" width="14" height="12" rx="2" fill="#dbeeff"/><rect x="83" y="25" width="14" height="12" rx="2" fill="#dbeeff"/><path d="M74 17L86 10L76 4M70 4H86" stroke="#8d9096" stroke-width="1.8" fill="none"/><circle cx="33" cy="41" r="2.5" fill="#ffd54f"/><circle cx="127" cy="41" r="2.5" fill="#ffd54f"/><rect x="36" y="39" width="14" height="2" rx="0" fill="#33363b"/><rect x="110" y="39" width="14" height="2" rx="0" fill="#33363b"/><circle cx="50" cy="57" r="11" fill="#33363b"/><circle cx="50" cy="57" r="4.18" fill="#b9bdc4"/><circle cx="110" cy="57" r="11" fill="#33363b"/><circle cx="110" cy="57" r="4.18" fill="#b9bdc4"/>'],
+  elok_gross: ['Große E-Lok', '<rect x="10" y="48" width="140" height="5" rx="1" fill="#33363b"/><rect x="6" y="47" width="4" height="7" rx="1" fill="#33363b"/><rect x="150" y="47" width="4" height="7" rx="1" fill="#33363b"/><path d="M14 48V34l7 -15q1 -3 5 -3h108q4 0 5 3l7 15v14z" fill="var(--lok)"/><rect x="24" y="13" width="112" height="4" rx="2" fill="#33363b"/><path d="M19 32l5 -11h10v11z" fill="#dbeeff"/><path d="M141 32l-5 -11h-10v11z" fill="#dbeeff"/><rect x="42" y="22" width="13" height="9" rx="2" fill="#dbeeff"/><rect x="61" y="22" width="13" height="9" rx="2" fill="#dbeeff"/><rect x="86" y="22" width="13" height="9" rx="2" fill="#dbeeff"/><rect x="105" y="22" width="13" height="9" rx="2" fill="#dbeeff"/><rect x="14" y="39" width="132" height="3" rx="0" fill="#b9bdc4"/><path d="M41 13L53 6L43 0M37 0H53" stroke="#8d9096" stroke-width="1.8" fill="none"/><path d="M113 13L125 6L115 0M109 0H125" stroke="#8d9096" stroke-width="1.8" fill="none"/><rect x="21" y="53" width="46" height="5" rx="2" fill="#33363b"/><rect x="93" y="53" width="46" height="5" rx="2" fill="#33363b"/><circle cx="31" cy="60" r="8" fill="#33363b"/><circle cx="31" cy="60" r="3.04" fill="#b9bdc4"/><circle cx="57" cy="60" r="8" fill="#33363b"/><circle cx="57" cy="60" r="3.04" fill="#b9bdc4"/><circle cx="103" cy="60" r="8" fill="#33363b"/><circle cx="103" cy="60" r="3.04" fill="#b9bdc4"/><circle cx="129" cy="60" r="8" fill="#33363b"/><circle cx="129" cy="60" r="3.04" fill="#b9bdc4"/>'],
+};
+
 const DCC_STIL = `
   :host { display: block; height: 100%; --akzent: var(--primary-color, #03a9f4); --auf-akzent: var(--text-primary-color, #fff);
           -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
@@ -69,6 +79,10 @@ const DCC_STIL = `
   .titel { font-weight: 600; letter-spacing: .5px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: #43a047; }
   .dot.aus { background: #e53935; }
+  .symwahl { display: flex; gap: 8px; }
+  .symwahl select { flex: 1; min-width: 0; }
+  .symwahl input[type=color] { width: 60px; flex: none; padding: 3px; }
+  #fVorschau svg { display: block; width: 180px; max-width: 100%; margin: 4px auto; }
   .ampere { font-variant-numeric: tabular-nums; opacity: .75; }
   .ampere.kurz { color: #e53935; opacity: 1; font-weight: 700; }
   .top { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
@@ -167,10 +181,19 @@ function el(tag, cls, text) {
   return e;
 }
 
-// Lok-Bild: eigenes Bild (URL) oder schematisches Platzhalter-Symbol
+const SYMBOL_MUSTER = /^lok:([a-z_]+):(#[0-9a-f]{6})$/i;
+
+// Lok-Bild: gewähltes Schema, eigenes Bild (URL) oder Platzhalter
 function bildElement(lok) {
   const platz = () => { const s = el('span'); s.innerHTML = PLATZHALTER; return s.firstChild; };
-  if (lok && lok.img) {
+  const m = SYMBOL_MUSTER.exec((lok && lok.img) || '');
+  if (m && Object.hasOwn(LOK_SYMBOLE, m[1])) {
+    const s = el('span');
+    s.innerHTML = `<svg viewBox="0 0 160 70" xmlns="http://www.w3.org/2000/svg" role="img">${LOK_SYMBOLE[m[1]][1]}</svg>`;
+    s.firstChild.style.setProperty('--lok', m[2]);
+    return s.firstChild;
+  }
+  if (lok && lok.img && !m) {
     const im = el('img');
     im.alt = lok.name;
     im.loading = 'lazy';
@@ -286,7 +309,10 @@ class DccLokKarte extends HTMLElement {
           <label>Adresse (1-127 kurz, 128-10239 lang)</label><input id="fAdr" type="number" min="1" max="10239" inputmode="numeric">
           <label>Fahrstufen</label>
           <select id="fStufen"><option value="126">126</option><option value="28">28</option><option value="14">14</option></select>
-          <label>Bild (Adresse, z. B. /local/loks/stainz.png), leer = Symbol</label><input id="fImg" placeholder="/local/loks/stainz.png">
+          <label>Lok-Bild</label>
+          <div class="symwahl"><select id="fSym"></select><input type="color" id="fFarbe" value="#2e7d32" aria-label="Farbe der Lok"></div>
+          <div id="fVorschau"></div>
+          <label>Bild-Adresse (z. B. /local/loks/stainz.png)</label><input id="fImg" placeholder="/local/loks/stainz.png">
           <label>Funktionen</label>
           <div id="fListe"></div>
           <button type="button" id="fPlus" class="klein">＋ Funktion</button>
@@ -301,7 +327,7 @@ class DccLokKarte extends HTMLElement {
     const q = (id) => this.shadowRoot.getElementById(id);
     this._e = {};
     ['app', 'dot', 'stopAlle', 'offline', 'panels', 'waehl', 'wZiel', 'wAbbr', 'wgrid',
-     'dlg', 'dlgTitel', 'fName', 'fAdr', 'fStufen', 'fImg', 'fListe', 'fPlus', 'del', 'abbr', 'save']
+     'dlg', 'dlgTitel', 'fName', 'fAdr', 'fStufen', 'fSym', 'fFarbe', 'fVorschau', 'fImg', 'fListe', 'fPlus', 'del', 'abbr', 'save']
       .forEach((id) => (this._e[id] = q(id)));
     const e = this._e;
 
@@ -823,12 +849,29 @@ class DccLokKarte extends HTMLElement {
     e.fAdr.value = lok ? lok.adr : '';
     e.fAdr.disabled = false;
     e.fStufen.value = lok ? String(lok.stufen) : '126';
-    e.fImg.value = lok ? lok.img || '' : '';
+    const bild = lok ? lok.img || '' : '';
+    const m = SYMBOL_MUSTER.exec(bild);
+    e.fSym.replaceChildren(...[['', 'Ohne (grau)'], ...Object.entries(LOK_SYMBOLE).map(([k, v]) => [k, v[0]]), ['bild', 'Eigenes Bild (Adresse)']]
+      .map(([value, textContent]) => Object.assign(el('option'), { value, textContent })));
+    e.fSym.value = m ? m[1] : bild ? 'bild' : '';
+    e.fFarbe.value = m ? m[2] : '#2e7d32';
+    e.fImg.value = m ? '' : bild;
+    e.fSym.onchange = e.fFarbe.oninput = () => this._vorschau();
+    this._vorschau();
     e.del.style.display = lok ? '' : 'none';
     e.fListe.innerHTML = '';
     const liste = lok ? lok.f : [[0, 'Licht', 0, 'licht']];
     for (const f of liste) this._addFunktionsZeile(Number(f[0]), String(f[1]), Number(f[2]), f[3] || '');
     e.dlg.showModal();
+  }
+
+  _vorschau() {
+    const e = this._e;
+    const art = e.fSym.value;
+    const eigen = art === 'bild';
+    e.fImg.style.display = e.fImg.previousElementSibling.style.display = eigen ? '' : 'none';
+    e.fFarbe.style.display = art && !eigen ? '' : 'none';
+    e.fVorschau.replaceChildren(...(art && !eigen ? [bildElement({ img: `lok:${art}:${e.fFarbe.value}` })] : []));
   }
 
   _naechsteFnr() {
@@ -883,10 +926,12 @@ class DccLokKarte extends HTMLElement {
       f.push(eintrag);
     }
     f.sort((a, b) => a[0] - b[0]);
-    const img = e.fImg.value.trim();
+    const art = e.fSym.value;
+    const url = e.fImg.value.trim();
+    const img = art === 'bild' ? (/^(\/|https?:\/\/)/.test(url) ? url : '') : art ? `lok:${art}:${e.fFarbe.value}` : '';
     const cfg = {
       adr, name, stufen: parseInt(e.fStufen.value, 10), f,
-      img: /^(\/|https?:\/\/)/.test(img) ? img : '',
+      img,
     };
 
     e.save.disabled = true;

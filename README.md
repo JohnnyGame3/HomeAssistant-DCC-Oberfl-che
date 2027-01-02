@@ -22,6 +22,10 @@ Gleisplan mit schaltbaren Weichen und Signalen:
 | **Weichen** | **CV-Programmierung** |
 | <img src="https://raw.githubusercontent.com/JohnnyGame3/HomeAssistant-DCC-Oberfl-che/main/docs/bilder/weichen.png" alt="Weichen und Signale" width="430"> | <img src="https://raw.githubusercontent.com/JohnnyGame3/HomeAssistant-DCC-Oberfl-che/main/docs/bilder/cv.png" alt="CV-Programmierung" width="430"> |
 
+**Lok-Bilder zur Auswahl**, Farbe frei wählbar (Lok bearbeiten → Lok-Bild). Gespeichert werden nur Art und Farbe, keine Bilddatei:
+
+<img src="https://raw.githubusercontent.com/JohnnyGame3/HomeAssistant-DCC-Oberfl-che/main/docs/bilder/lok-schemata.png" alt="Sechs Lok-Schemata" width="860">
+
 <sub>Die Bilder zeigen die Karten mit Beispieldaten im dunklen Design.</sub>
 
 ## Inhaltsverzeichnis

@@ -1,4 +1,17 @@
 // Einstellungen: Farbe, Hardware der Zentrale, Home-Assistant-Zugang, WLAN, Firmware-Version. ziel: 'ha' (Standard) oder 'esp'
+// ► Mindestversion der Zentrale für diese Oberfläche. Hier anpassen, wenn neue Funktionen eine neue Firmware brauchen.
+const MIN_ZENTRALE = '0.9.5.4';
+
+// "V0.9.5.4 (02-01-2027)" gegen "0.9.5.4" vergleichen, Stelle für Stelle
+const zuAlt = (version) => {
+  const ist = (String(version).match(/[\d.]+/) || ['0'])[0].split('.').map(Number);
+  const soll = MIN_ZENTRALE.split('.').map(Number);
+  for (let i = 0; i < Math.max(ist.length, soll.length); i++) {
+    if ((ist[i] || 0) !== (soll[i] || 0)) return (ist[i] || 0) < (soll[i] || 0);
+  }
+  return false;
+};
+
 const pin = (id, text) => `<label>${text}<input type="number" min="1" max="48" id="${id}" inputmode="numeric"></label>`;
 const zahl = (id, text) => `<label>${text}<input type="number" step="0.1" min="0" id="${id}" inputmode="decimal"></label>`;
 const an = (id, text) => `<label class="an"><span>${text}</span><input type="checkbox" id="${id}"></label>`;
@@ -266,7 +279,7 @@ class DccEinstellungenKarte extends HTMLElement {
     q('meldung').textContent = a.meldung || '';
     const zeilen = [`Firmware ${a.version}`, a.ip ? `Im Heimnetz: ${a.ip}` : 'Nicht im Heimnetz', `WLAN-Kanal ${a.kanal}`];
     if (a.ip && a.kanal !== a.soll_kanal) zeilen.push(`Achtung: Handregler erwarten Kanal ${a.soll_kanal}.`);
-    if (!a.hw || a.hw.art === undefined) zeilen.push('Firmware zu alt für die Hardware-Einstellungen: Zentrale neu flashen (ab V0.9.5.4).');
+    if (zuAlt(a.version)) zeilen.push(`Achtung: Diese Oberfläche braucht mindestens V${MIN_ZENTRALE}. Bitte die Zentrale neu flashen.`);
     if (a.standard_pw) zeilen.push('Achtung: Das WLAN der Zentrale hat noch das Standard-Passwort. Bitte ändern.');
     q('info').innerText = zeilen.join('\n');
   }
