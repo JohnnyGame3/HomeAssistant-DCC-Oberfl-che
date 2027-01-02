@@ -25,3 +25,9 @@ views:
     panel: true
     cards:
       - type: custom:dcc-automatik-karte
+  - title: Einstellungen
+    path: einstellungen
+    icon: mdi:cog-outline
+    panel: true
+    cards:
+      - type: custom:dcc-einstellungen-karte

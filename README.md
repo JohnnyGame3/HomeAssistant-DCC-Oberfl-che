@@ -54,13 +54,6 @@ views:
     panel: true
     cards:
       - type: custom:dcc-cv-karte
-    type: panel
-  - title: Automatik
-    path: automatik
-    icon: mdi:play-circle-outline
-    panel: true
-    cards:
-      - type: custom:dcc-automatik-karte
 ```
 
 ### Optionen
@@ -196,6 +189,14 @@ Funksensoren melden verzögert und erfassen eine schnelle Durchfahrt eventuell n
 ## Gleisplan: Flexgleis und freie Gerade
 
 Flexgleis: erstes freies Ende antippen, "Flexgleis", zweites freies Ende antippen. Es entsteht ein Verlauf mit überall gleichem Radius. "Gerade frei" setzt eine Gerade mit 30 bis 3000 mm.
+
+## Einstellungen-Karte
+
+```yaml
+type: custom:dcc-einstellungen-karte
+```
+
+Farbe der DCC-Karten (oder die von Home Assistant), WLAN der Zentrale und Firmware-Version. Das WLAN-Passwort geht unverschlüsselt über MQTT an die Zentrale. Passende Firmware nötig.
 
 ## MQTT-Topics
 

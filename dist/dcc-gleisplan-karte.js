@@ -15,7 +15,7 @@
 // ---------------------------------------------------------------------------
 // Katalog (LGB: R1 600 mm, R2 780 mm, R3 1195 mm, R5 2320 mm Radius der Gleismitte)
 // ---------------------------------------------------------------------------
-const KARTEN_VERSION = 'v9 (Flexgleis und Kachelmenü)';
+const KARTEN_VERSION = 'v12 (Löschen mit Rechtsklick)';
 console.info('%c DCC Gleisplan-Karte ' + KARTEN_VERSION, 'color:#03a9f4;font-weight:bold');
 
 const KATALOG = [
@@ -413,6 +413,7 @@ const GP_STIL = `
   .bild { width: 100% !important; height: 26px !important; min-height: 0 !important; flex: none !important; background: none !important; border: 0 !important; }
   .bild path { fill: none; stroke: currentColor; stroke-width: 5; vector-effect: non-scaling-stroke; }
   @media (max-width: 600px) { #kacheln { flex: 1 1 100%; max-height: 34vh; grid-template-columns: repeat(3, 1fr); } }
+  .richtung { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .chips span { padding: 2px 10px; border-radius: 20px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); font-size: .85em; }
   .auto { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; border: 2px solid #fb8c00; }
@@ -509,16 +510,16 @@ class DccGleisplanKarte extends HTMLElement {
           <button id="zin">＋</button>
           <button id="zout">－</button>
           <button id="save">Speichern</button>
-        </div>
-        <div id="editLeiste">
-          <div class="leiste">
+          <span id="richtung" class="richtung">
             <select id="seite"><option value="1">rechts</option><option value="-1">links</option></select>
             <select id="ende">
               <option value="0">am neuen Teil: Anfang / Fuß</option>
               <option value="1">am neuen Teil: Ende / Gerade</option>
               <option value="2">am neuen Teil: Abzweig</option>
             </select>
-          </div>
+          </span>
+        </div>
+        <div id="editLeiste">
           <div class="leiste" id="auswahl" style="display:none">
             <span id="auswahlText"></span>
             <span id="adrFeld">
@@ -555,7 +556,7 @@ class DccGleisplanKarte extends HTMLElement {
     const q = (id) => this.shadowRoot.getElementById(id);
     this._e = {};
     ['offline', 'mBearb', 'mBetrieb', 'undo', 'fit', 'zin', 'zout', 'save', 'editLeiste', 'seite', 'ende', 'auswahl',
-     'auswahlText', 'adrFeld', 'wahl', 'wahl2', 'adr', 'spalte', 'eintraege', 'neu', 'neuForm', 'nName', 'nTyp', 'nAdr', 'nAdr2', 'nOk', 'nAb', 'kacheln', 'flex', 'freiG', 'freiL', 'autoLoks', 'adr2Feld', 'adr2', 'inv', 'spiegelFeld', 'spiegel', 'verschieben', 'loeschen',
+     'auswahlText', 'adrFeld', 'wahl', 'wahl2', 'adr', 'spalte', 'eintraege', 'neu', 'neuForm', 'nName', 'nTyp', 'nAdr', 'nAdr2', 'nOk', 'nAb', 'richtung', 'kacheln', 'flex', 'freiG', 'freiL', 'autoLoks', 'adr2Feld', 'adr2', 'inv', 'spiegelFeld', 'spiegel', 'verschieben', 'loeschen',
      'info', 'svg', 'inhalt', 'auto', 'autoJetzt', 'autoDanach', 'autoPause', 'autoStop']
       .forEach((id) => (this._e[id] = q(id)));
     const e = this._e;
@@ -601,15 +602,26 @@ class DccGleisplanKarte extends HTMLElement {
       if (l >= 30 && l <= 3000) this._setze(`G:${l}`); else this._hinweis('Länge von 30 bis 3000 mm eingeben.');
     });
     e.flex.addEventListener('click', () => {
-      if (!this._selC) { this._hinweis('Erst das erste freie Ende antippen, dann „Flexgleis“.'); return; }
+      if (this._flexAn) { this._flexModus(false); this._hinweis(''); return; }
       this._flexVon = this._selC;
-      this._hinweis('Jetzt das zweite freie Ende antippen.');
+      this._flexModus(true);
+      this._hinweis(this._flexVon ? 'Flexgleis: jetzt das zweite freie Ende antippen.' : 'Flexgleis: erstes freies Ende antippen.');
     });
     for (const b of this.shadowRoot.querySelectorAll('.pal')) {
       b.addEventListener('click', () => (b.dataset.sk ? this._waehleSignal(b.dataset.sk) : this._setze(b.dataset.k)));
     }
 
     e.svg.addEventListener('pointerdown', (ev) => this._zeigerHin(ev));
+    // Rechtsklick löscht. Nur mit der Maus: langes Drücken am Handy soll nichts löschen
+    e.svg.addEventListener('pointerdown', (ev) => (this._zeigerArt = ev.pointerType));
+    e.svg.addEventListener('contextmenu', (ev) => {
+      if (this._modus !== 'bearbeiten') return;
+      ev.preventDefault();
+      const g = ev.target.closest('[data-id]');
+      if (this._zeigerArt !== 'mouse' || !g) return;
+      this._sel = Number(g.dataset.id);
+      this._loescheAuswahl();
+    });
     e.svg.addEventListener('wheel', (ev) => {
       ev.preventDefault();
       this._zoom(ev.deltaY < 0 ? 0.87 : 1.15, ev.clientX, ev.clientY);
@@ -666,8 +678,15 @@ class DccGleisplanKarte extends HTMLElement {
   }
 
   // ---------------------------------------------------------------- Automatik
-  connectedCallback() { this._takt = setInterval(() => this._autoText(), 1000); }
-  disconnectedCallback() { clearInterval(this._takt); }
+  connectedCallback() {
+    this._takt = setInterval(() => this._autoText(), 1000);
+    this._tasteFn = this._tasteFn || ((ev) => this._taste(ev));
+    window.addEventListener('keydown', this._tasteFn);
+  }
+  disconnectedCallback() {
+    clearInterval(this._takt);
+    window.removeEventListener('keydown', this._tasteFn);
+  }
 
   _autoBefehl(cmd) {
     this._hass.callService('mqtt', 'publish', { topic: `${this._cfg.basis}/auto/cmd`, payload: JSON.stringify({ cmd }) });
@@ -776,7 +795,8 @@ class DccGleisplanKarte extends HTMLElement {
     this._e.mBetrieb.classList.toggle('an', m === 'betrieb');
     this._e.editLeiste.style.display = m === 'bearbeiten' ? 'block' : 'none';
     this._e.kacheln.style.display = m === 'bearbeiten' ? '' : 'none';
-    this._flexVon = null;
+    this._e.richtung.style.display = m === 'bearbeiten' ? '' : 'none';
+    this._flexModus(false);
     this._hinweis(m === 'betrieb' ? 'Weiche antippen, um sie zu schalten.' : 'Freies Ende (gelber Kreis) antippen, dann ein Gleisteil wählen.');
     this._zeichne();
   }
@@ -1017,11 +1037,26 @@ class DccGleisplanKarte extends HTMLElement {
     this._zeichne();
   }
 
+  _flexModus(an) {
+    this._flexAn = an;
+    if (!an) this._flexVon = null;
+    this._e.flex.classList.toggle('an', an);
+  }
+
+  // Entf löscht das ausgewählte Teil, außer man tippt gerade in ein Feld
+  _taste(ev) {
+    if (!['Delete', 'Backspace'].includes(ev.key) || this._modus !== 'bearbeiten' || this._sel == null || !this.getClientRects().length) return;
+    const ziel = ev.composedPath()[0];
+    if (ziel && /^(INPUT|SELECT|TEXTAREA)$/.test(ziel.tagName)) return;
+    ev.preventDefault();
+    this._loescheAuswahl();
+  }
+
   _flexBauen(von, nach) {
     const offen = this._verbindungen().offen;
     const finde = (q) => offen.find((x) => x.pid === q.pid && x.k === q.k);
     const a = finde(von), b = finde(nach);
-    this._flexVon = null;
+    this._flexModus(false);
     if (!a || !b || a.pid === b.pid && a.k === b.k) return false;
     const f = flexPlanen(a, b);
     if (!f) { this._hinweis('Zwischen diesen Enden passt kein Flexgleis (mindestens 300 mm Radius).'); return true; }
@@ -1345,7 +1380,14 @@ class DccGleisplanKarte extends HTMLElement {
       }
       if (cEl) {
         const [pid, k] = cEl.dataset.c.split(':').map(Number);
-        if (this._flexVon && this._flexBauen(this._flexVon, { pid, k })) return;
+        if (this._flexAn) {
+          if (this._flexVon && (this._flexVon.pid !== pid || this._flexVon.k !== k) && this._flexBauen(this._flexVon, { pid, k })) return;
+          this._flexVon = this._selC = { pid, k };
+          this._sel = null;
+          this._hinweis('Flexgleis: jetzt das zweite freie Ende antippen.');
+          this._zeichne();
+          return;
+        }
         this._selC = { pid, k };
         this._sel = null;
         this._hinweis('Jetzt ein Gleisteil wählen.');
