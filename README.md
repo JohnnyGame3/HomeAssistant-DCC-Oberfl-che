@@ -236,10 +236,13 @@ type: custom:dcc-einstellungen-karte
 | Funk an Decoder | ein/aus, gilt sofort |
 | Reed-Rückmeldekontakte | ein/aus, je Kontakt Name und Pin (bis 8) |
 | Home Assistant (MQTT) | IP, Port, Benutzer, Passwort |
-| WLAN | Heimnetz und eigenes WLAN der Zentrale |
+| WLAN | Heimnetz, eigenes WLAN der Zentrale, Kanal |
+| Firmware-Update per WLAN | startet den Update-Modus für PlatformIO |
 | Zentrale | Firmware-Version, IP, WLAN-Kanal |
 
-Nach dem Speichern von Hardware, MQTT oder WLAN startet die Zentrale neu. Passwörter gehen unverschlüsselt über MQTT. Passende Firmware nötig (ab V0.9.7).
+Das Fahrpult zeigt oben den Strom am Hauptgleis (nur mit Strommessung), die CV-Karte den Strom am Programmiergleis.
+
+Nach dem Speichern von Hardware, MQTT oder WLAN startet die Zentrale neu. Passwörter gehen unverschlüsselt über MQTT. Passende Firmware nötig (ab V0.9.5.4).
 
 Reed-Kontakte erscheinen als Belegt-Sensoren am Gerät „DCC-Zentrale“ und sind in der Automatik bei „Auf Sensor warten“ wählbar.
 

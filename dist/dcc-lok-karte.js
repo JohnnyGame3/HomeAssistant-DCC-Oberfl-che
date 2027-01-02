@@ -69,6 +69,8 @@ const DCC_STIL = `
   .titel { font-weight: 600; letter-spacing: .5px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: #43a047; }
   .dot.aus { background: #e53935; }
+  .ampere { font-variant-numeric: tabular-nums; opacity: .75; }
+  .ampere.kurz { color: #e53935; opacity: 1; font-weight: 700; }
   .top { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
   .top .rechts { margin-left: auto; display: flex; align-items: center; gap: 8px; }
   .stopTop { padding: 5px 16px; border-radius: 6px; border: 1px solid #e53935; color: #e53935; background: transparent; font-weight: 700; letter-spacing: 1px; }
@@ -264,7 +266,7 @@ class DccLokKarte extends HTMLElement {
       <ha-card>
         <div id="app" class="app">
           <div class="top">
-            <span class="titel">DCC</span><span id="dot" class="dot"></span>
+            <span class="titel">DCC</span><span id="dot" class="dot"></span><span id="ampere" class="ampere"></span>
             <div class="rechts">
               <button id="stopAlle" class="stopTop" title="Nothalt für alle Loks">STOP</button>
             </div>
@@ -637,6 +639,13 @@ class DccLokKarte extends HTMLElement {
     e.offline.style.display = this._online ? 'none' : 'block';
     e.dot.classList.toggle('aus', !this._online);
     e.dot.title = this._online ? 'Zentrale online' : 'Zentrale offline';
+
+    // Hauptgleisstrom, nur mit eingeschalteter Strommessung
+    const strom = Object.values(this._hass.states).find((x) => x.attributes && x.attributes.dcc_strom);
+    const anzeige = this.shadowRoot.getElementById('ampere');
+    const kurz = !!strom && strom.attributes.kurz;
+    anzeige.textContent = !strom || !this._online ? '' : kurz ? 'KURZSCHLUSS' : `${Number(strom.attributes.a).toFixed(1).replace('.', ',')} A`;
+    anzeige.classList.toggle('kurz', kurz);
 
     for (let i = 0; i < 2; i++) {
       const p = this._p[i];

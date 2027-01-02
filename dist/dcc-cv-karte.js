@@ -202,7 +202,7 @@ class DccCvKarte extends HTMLElement {
       <style>${KARTE_STIL}</style>
       <ha-card>
         <div class="app">
-          <div class="top"><span class="titel">CV programmieren</span><span id="dot" class="dot"></span></div>
+          <div class="top"><span class="titel">CV programmieren</span><span id="dot" class="dot"></span><span id="progStrom" style="margin-left:auto;opacity:.75"></span></div>
           <div id="offline" class="offline">Zentrale offline: Es kann nichts gesendet werden.</div>
           <div class="reihe">
             <div><label class="kl">Decoder-Profil</label><select id="profil">${profile}</select></div>
@@ -277,6 +277,9 @@ class DccCvKarte extends HTMLElement {
     this._online = se ? se.state === 'online' : true;
     this._e.dot.classList.toggle('aus', !this._online);
     this._e.offline.style.display = this._online ? 'none' : 'block';
+    const strom = Object.values(this._hass.states).find((x) => x.attributes && x.attributes.dcc_progstrom);
+    this.shadowRoot.getElementById('progStrom').textContent = strom
+      ? `Prog.-Gleis: ${strom.attributes.ma} mA (zuletzt max. ${strom.attributes.max} mA)` : '';
   }
 
   _baueLokListe() {

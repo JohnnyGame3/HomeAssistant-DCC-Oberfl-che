@@ -53,6 +53,8 @@ const HTML = `<style>
       <small id="parallel"></small>
       <h4>Zusätzliche ESP-Pinbelegung</h4>
       <div class="raster">${pin('ena', 'ESP-Pin → ENA / SLEEP')}${pin('sense', 'ESP-Pin (1-10) ← SENSE / CS')}</div>
+      <div class="raster">${zahl('pmax', 'Aus ab mA')}${zahl('pmv', 'mV pro A')}</div>
+      <small>mV pro A: 1 Ω am L298N = 1000, DRV8874-Modul (Pololu) = 1100.</small>
     </div>
     <div id="svcBox">${an('svc', 'Ohne Programmiergleis über das Hauptgleis senden')}</div>
   </div></details>
@@ -93,6 +95,8 @@ const HTML = `<style>
     <input class="text" id="ssid" placeholder="WLAN-Name" maxlength="32">
     <input class="text" id="pw" type="password" placeholder="Passwort (leer = unverändert)" maxlength="63" autocomplete="new-password">
     <button id="wlanOk" class="haupt">Speichern und neu starten</button>
+    <label>WLAN-Kanal (wie im Router und Handregler)<input type="number" min="1" max="13" id="kanal" inputmode="numeric"></label>
+    <button id="kanalOk">Kanal speichern und neu starten</button>
   </div></details>
 
   <details><summary>Eigenes WLAN der Zentrale</summary><div>
@@ -101,12 +105,17 @@ const HTML = `<style>
     <button id="apOk" class="haupt">Speichern und neu starten</button>
   </div></details>
 
+  <details><summary>Firmware-Update per WLAN</summary><div>
+    <button id="updateOk" class="haupt">Update-Modus starten</button>
+    <small>Die Gleise werden abgeschaltet, Home Assistant und die ESP-Seite sind so lange nicht erreichbar. Dann in PlatformIO die Umgebung „zentrale_ota“ hochladen. Ohne Upload startet die Zentrale nach 10 Minuten normal, Aus- und Einschalten beendet den Modus sofort.</small>
+  </div></details>
+
   <div id="meldung" role="status"></div>
   <small>Beim Neustart halten alle Loks an. Vertippt? BOOT-Taste der laufenden Zentrale 5 Sekunden halten: WLAN, MQTT und Hardware stehen wieder auf den Startwerten.</small>
   <details open><summary>Zentrale</summary><div id="info"></div></details>
 </ha-card>`;
 
-const ZAHLEN = ['r', 'l', 'ren', 'len', 'art', 'ris', 'lis', 'sp', 'imp', 'mva', 'grenze', 'sofort', 'ena', 'sense'];
+const ZAHLEN = ['r', 'l', 'ren', 'len', 'pmax', 'pmv', 'art', 'ris', 'lis', 'sp', 'imp', 'mva', 'grenze', 'sofort', 'ena', 'sense'];
 const HAKEN = ['strom', 'prog', 'svc', 'weichen', 'low', 'reed'];
 
 class DccEinstellungenKarte extends HTMLElement {
@@ -129,6 +138,12 @@ class DccEinstellungenKarte extends HTMLElement {
     };
     q('wlanOk').onclick = () => netz('wlan', 'ssid', 'ssid', 'pw');
     q('apOk').onclick = () => netz('ap', 'name', 'apName', 'apPw');
+    q('kanalOk').onclick = () => {
+      if (confirm('Kanal speichern und die Zentrale neu starten?')) this._senden({ kanal: Number(q('kanal').value) });
+    };
+    q('updateOk').onclick = () => {
+      if (confirm('Gleise abschalten und in den Update-Modus wechseln?')) this._senden({ update: true });
+    };
     q('mqttOk').onclick = () => {
       if (!confirm('Zugang speichern und die Zentrale neu starten?')) return;
       this._senden({ mqtt: { host: q('mHost').value.trim(), port: Number(q('mPort').value) || 1883, user: q('mUser').value.trim(), pw: q('mPw').value } });
@@ -234,7 +249,7 @@ class DccEinstellungenKarte extends HTMLElement {
     const a = s.attributes;
     if (!this._neu('alles', a)) return;
     if (this._neu('farbe', a[`farbe_${this._cfg.ziel}`])) q('farbe').value = a[`farbe_${this._cfg.ziel}`] || '#03a9f4';
-    for (const [id, wert] of [['ssid', a.wlan], ['apName', a.ap], ['mHost', a.mqtt_host], ['mPort', a.mqtt_port], ['mUser', a.mqtt_user]]) {
+    for (const [id, wert] of [['ssid', a.wlan], ['apName', a.ap], ['mHost', a.mqtt_host], ['mPort', a.mqtt_port], ['mUser', a.mqtt_user], ['kanal', a.soll_kanal]]) {
       if (this._neu(id, wert)) q(id).value = wert ?? '';
     }
     if (a.hw && this._neu('hw', a.hw)) {
@@ -251,7 +266,8 @@ class DccEinstellungenKarte extends HTMLElement {
     q('meldung').textContent = a.meldung || '';
     const zeilen = [`Firmware ${a.version}`, a.ip ? `Im Heimnetz: ${a.ip}` : 'Nicht im Heimnetz', `WLAN-Kanal ${a.kanal}`];
     if (a.ip && a.kanal !== a.soll_kanal) zeilen.push(`Achtung: Handregler erwarten Kanal ${a.soll_kanal}.`);
-    if (!a.hw || a.hw.art === undefined) zeilen.push('Firmware zu alt für die Hardware-Einstellungen: Zentrale neu flashen (ab V0.9.7).');
+    if (!a.hw || a.hw.art === undefined) zeilen.push('Firmware zu alt für die Hardware-Einstellungen: Zentrale neu flashen (ab V0.9.5.4).');
+    if (a.standard_pw) zeilen.push('Achtung: Das WLAN der Zentrale hat noch das Standard-Passwort. Bitte ändern.');
     q('info').innerText = zeilen.join('\n');
   }
 }
