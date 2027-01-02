@@ -3,7 +3,7 @@
  * und im Betrieb per Klick schalten.
  *
  * Außerdem lassen sich Signale setzen (Hauptsignal 1 oder 2 Flügel, Vorsignal, Lichtsignal) und im Betrieb schalten.
- * Adressen 1-2044 laufen über DCC, Ausnahme 129-132: das sind die vier direkt an der Zentrale angeschlossenen Ausgänge.
+ * Adressen 1-2044 laufen über DCC, Ausnahme: die Nummern der direkt an der Zentrale angeschlossenen Weichen (Einstellungen).
  *
  * Der Plan liegt als "retained" MQTT-Nachricht (dcc/gleisplan) im Broker und wird in Home Assistant als
  * Sensor angezeigt. Bearbeiten und Speichern funktioniert auch, wenn die Zentrale offline ist.
@@ -42,8 +42,6 @@ const SIGNALE = {
   VR:  { name: 'Vorsignal',            n: 1, texte: ['Vr0 Halt erwarten', 'Vr1 Fahrt erwarten'] },
   LS:  { name: 'Lichtsignal',          n: 1, texte: ['Rot', 'Grün'] },
 };
-const REL_VON = 129;   // direkt an der Zentrale angeschlossene Ausgänge
-const REL_BIS = 132;
 const ADR_MAX = 2044;  // höchste DCC-Zubehöradresse
 
 function adrOk(n) { return Number.isInteger(n) && n >= 1 && n <= ADR_MAX; }
@@ -1089,7 +1087,7 @@ class DccGleisplanKarte extends HTMLElement {
     if (txt === '') return { ok: true, wert: null };
     const n = parseInt(txt, 10);
     if (adrOk(n)) return { ok: true, wert: n };
-    this._hinweis(`Adresse ${txt} ist nicht möglich. Erlaubt: 1-${ADR_MAX} (${REL_VON}-${REL_BIS} = direkt an der Zentrale).`);
+    this._hinweis(`Adresse ${txt} ist nicht möglich. Erlaubt: 1-${ADR_MAX}.`);
     return { ok: false };
   }
 

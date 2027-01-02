@@ -6,6 +6,24 @@ Fahren, Weichen und Signale schalten und Decoder programmieren, alles über MQTT
 | Karte | Typ | Zweck |
 |Die Firmware und der Schaltplan stehen im Repository der Zentrale: [LGB-DCC-Zentrale](https://github.com/johnnygame3/LGB-DCC-Zentrale). Der Lokdecoder liegt unter [LGB-DCC-Lok-Decoder](https://github.com/JohnnyGame3/LGB-DCC-Lok-Decoder).
 
+## So sieht es aus
+
+Fahrpult mit zwei Loks (Querformat) und mit einer Lok (Handy):
+
+<img src="https://raw.githubusercontent.com/JohnnyGame3/HomeAssistant-DCC-Oberfl-che/main/docs/bilder/lok-quer.png" alt="Fahrpult im Querformat" width="640"> <img src="https://raw.githubusercontent.com/JohnnyGame3/HomeAssistant-DCC-Oberfl-che/main/docs/bilder/lok-hoch.png" alt="Fahrpult auf dem Handy" width="220">
+
+Gleisplan mit schaltbaren Weichen und Signalen:
+
+<img src="https://raw.githubusercontent.com/JohnnyGame3/HomeAssistant-DCC-Oberfl-che/main/docs/bilder/gleisplan.png" alt="Gleisplan" width="860">
+
+| Automatik | Einstellungen |
+|---|---|
+| <img src="https://raw.githubusercontent.com/JohnnyGame3/HomeAssistant-DCC-Oberfl-che/main/docs/bilder/automatik.png" alt="Automatik" width="430"> | <img src="https://raw.githubusercontent.com/JohnnyGame3/HomeAssistant-DCC-Oberfl-che/main/docs/bilder/einstellungen.png" alt="Einstellungen" width="300"> |
+| **Weichen** | **CV-Programmierung** |
+| <img src="https://raw.githubusercontent.com/JohnnyGame3/HomeAssistant-DCC-Oberfl-che/main/docs/bilder/weichen.png" alt="Weichen und Signale" width="430"> | <img src="https://raw.githubusercontent.com/JohnnyGame3/HomeAssistant-DCC-Oberfl-che/main/docs/bilder/cv.png" alt="CV-Programmierung" width="430"> |
+
+<sub>Die Bilder zeigen die Karten mit Beispieldaten im dunklen Design.</sub>
+
 ## Inhaltsverzeichnis
 
 - [Voraussetzungen](#voraussetzungen)
@@ -15,6 +33,7 @@ Fahren, Weichen und Signale schalten und Decoder programmieren, alles über MQTT
 - [CV-Karte](#cv-karte)
 - [Weichen-Karte](#weichen-karte)
 - [Automatik-Karte](#automatik-karte)
+- [Einstellungen-Karte](#einstellungen-karte)
 - [MQTT-Topics](#mqtt-topics)
 - [Fehlersuche](#fehlersuche)
 - [Zugehörige Projekte](#zugehörige-projekte)
@@ -22,7 +41,7 @@ Fahren, Weichen und Signale schalten und Decoder programmieren, alles über MQTT
 ## Voraussetzungen
 
 - Home Assistant mit eingerichteter **MQTT-Integration** (z. B. Mosquitto)
-- DCC-Zentrale mit passender Firmware (F0–F68, CV-Rückmeldung)
+- DCC-Zentrale mit passender Firmware
 - WLAN, in dem Zentrale und Broker erreichbar sind
 
 ## Installation
@@ -54,6 +73,19 @@ views:
     panel: true
     cards:
       - type: custom:dcc-cv-karte
+    type: panel
+  - title: Automatik
+    path: automatik
+    icon: mdi:play-circle-outline
+    panel: true
+    cards:
+      - type: custom:dcc-automatik-karte
+  - title: Einstellungen
+    path: einstellungen
+    icon: mdi:cog-outline
+    panel: true
+    cards:
+      - type: custom:dcc-einstellungen-karte
 ```
 
 ### Optionen
@@ -83,8 +115,8 @@ Die Karte legt die Geräte per MQTT-Discovery an. Die Lok-Konfiguration liegt al
 
 | Adresse | Ausgang |
 |---|---|
-| 1–128 und 133–2044 | DCC-Zubehördecoder am Gleis |
-| 129–132 | vier Ausgänge direkt an der Zentrale |
+| 1–2044 | DCC-Zubehördecoder am Gleis |
+| frei wählbar (Start: 129–132) | bis zu 8 Weichen direkt an der Zentrale, siehe Einstellungen |
 
 Der Plan wird unter `dcc/gleisplan` im Broker gespeichert.
 
@@ -196,7 +228,20 @@ Flexgleis: erstes freies Ende antippen, "Flexgleis", zweites freies Ende antippe
 type: custom:dcc-einstellungen-karte
 ```
 
-Farbe der DCC-Karten (oder die von Home Assistant), WLAN der Zentrale und Firmware-Version. Das WLAN-Passwort geht unverschlüsselt über MQTT an die Zentrale. Passende Firmware nötig.
+| Bereich | Inhalt |
+|---|---|
+| Darstellung | Farbe der DCC-Karten oder die von Home Assistant |
+| Hauptgleis | Pins der H-Brücke, Strommessung ein/aus mit Pin und Grenzwerten |
+| Programmiergleis | ein/aus, Pins |
+| Weichen an der Zentrale | ein/aus, je Weiche Nummer und zwei Pins (bis 8) |
+| Reed-Rückmeldekontakte | ein/aus, je Kontakt Name und Pin (bis 8) |
+| Home Assistant (MQTT) | IP, Port, Benutzer, Passwort |
+| WLAN | Heimnetz und eigenes WLAN der Zentrale |
+| Zentrale | Firmware-Version, IP, WLAN-Kanal |
+
+Nach dem Speichern von Hardware, MQTT oder WLAN startet die Zentrale neu. Passwörter gehen unverschlüsselt über MQTT. Passende Firmware nötig (ab V0.9.6).
+
+Reed-Kontakte erscheinen als Belegt-Sensoren am Gerät „DCC-Zentrale“ und sind in der Automatik bei „Auf Sensor warten“ wählbar.
 
 ## MQTT-Topics
 
@@ -215,6 +260,7 @@ Farbe der DCC-Karten (oder die von Home Assistant), WLAN der Zentrale und Firmwa
 | `dcc/funk/set` | Funk an Decoder |
 | `dcc/auto/set`, `dcc/auto/cmd` | Abläufe speichern und steuern |
 | `dcc/sensor/<entity_id>` | Sensormeldung für die Automatik |
+| `dcc/einstellungen/set` | Einstellungen ändern (JSON) |
 
 **Zentrale → Home Assistant**
 
@@ -227,6 +273,8 @@ Farbe der DCC-Karten (oder die von Home Assistant), WLAN der Zentrale und Firmwa
 | `dcc/funk` | Funk an / aus |
 | `dcc/auto/liste`, `dcc/auto/status` | Abläufe und Stand der Automatik |
 | `dcc/strom`, `dcc/kurzschluss` | nur mit Stromsensor |
+| `dcc/reed/<n>` | Reed-Kontakt belegt (`ON` / `OFF`) |
+| `dcc/einstellungen` | Einstellungen und Version (ohne Passwörter) |
 
 ## Fehlersuche
 

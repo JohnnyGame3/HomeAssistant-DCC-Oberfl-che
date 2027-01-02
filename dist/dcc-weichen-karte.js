@@ -40,7 +40,7 @@ const HTML = `
     <button id="abbrechen" hidden>Abbrechen</button>
   </div>
   <div id="meldung"></div>
-  <div class="hinweis">Adressen 1-2044, 129-132 sind die Relais an der Zentrale. Namen mit "Signal" am Anfang zeigen Halt / Fahrt.</div>
+  <div class="hinweis">Adressen 1-2044, die Nummern der Weichen an der Zentrale stehen in den Einstellungen. Namen mit "Signal" am Anfang zeigen Halt / Fahrt.</div>
 </ha-card>`;
 
 class DccWeichenKarte extends HTMLElement {
