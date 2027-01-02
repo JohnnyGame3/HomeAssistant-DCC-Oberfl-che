@@ -9,7 +9,8 @@ const HTML = `<style>
   summary { cursor: pointer; padding: 12px 0; font-weight: 600; font-size: 1.05em; }
   details > div { padding: 0 0 14px; }
   h4 { margin: 14px 0 6px; font-size: .95em; }
-  input, button { font: inherit; min-height: 40px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); padding: 0 10px; box-sizing: border-box; min-width: 0; }
+  input, button, select { font: inherit; min-height: 40px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); padding: 0 10px; box-sizing: border-box; min-width: 0; }
+  select { display: block; width: 100%; margin: 3px 0 8px; }
   .text { display: block; width: 100%; margin-bottom: 8px; }
   input[type=color] { width: 64px; padding: 4px; }
   input[type=checkbox] { width: 22px; min-height: 22px; accent-color: var(--primary-color); }
@@ -33,31 +34,51 @@ const HTML = `<style>
   <details open><summary>Darstellung</summary><div class="zeile"><input type="color" id="farbe" value="#03a9f4" aria-label="Farbe"><button id="standard"></button></div></details>
 
   <details><summary>Hauptgleis</summary><div>
-    <h4>H-Brücke (BTS7960)</h4>
-    <div class="raster">${pin('r', 'RPWM')}${pin('l', 'LPWM')}${pin('ren', 'R_EN')}${pin('len', 'L_EN')}</div>
-    ${an('strom', 'Strommessung (ACS758)')}
-    <div class="raster" id="stromBox">${pin('sp', 'Pin (1-10)')}${zahl('mva', 'mV pro A')}${zahl('grenze', 'Grenze A')}${zahl('sofort', 'Sofort aus A')}</div>
+    <h4>ESP-Pinbelegung H-Brücke BTS7960</h4>
+    <div class="raster">${pin('r', 'ESP-Pin → RPWM')}${pin('l', 'ESP-Pin → LPWM')}${pin('ren', 'ESP-Pin → R_EN')}${pin('len', 'ESP-Pin → L_EN')}</div>
+    ${an('strom', 'Strommessung mit Kurzschlussabschaltung')}
+    <div id="stromBox">
+      <label>Messung über<select id="art"><option value="0">IS-Pins der BTS7960</option><option value="1">externer Sensor ACS758</option></select></label>
+      <div class="raster" id="isBox">${pin('ris', 'ESP-Pin (1-10) ← R_IS')}<label>ESP-Pin (1-10) ← L_IS<input type="number" min="0" max="10" id="lis" inputmode="numeric"></label></div>
+      <small id="isHinweis">L_IS = 0: R_IS und L_IS sind verbunden und hängen gemeinsam am Pin von R_IS. Vor dem Anschließen Schaltplan und Schutzwiderstand in der Anleitung beachten.</small>
+      <div class="raster" id="acsBox">${pin('sp', 'ESP-Pin (1-10) ← OUT')}</div>
+      <div class="raster">${zahl('mva', 'mV pro A')}${zahl('grenze', 'Aus ab A (100 ms)')}${zahl('sofort', 'Sofort aus ab A')}</div>
+      <small>mV pro A: IS mit je 1 kΩ, beide verbunden = 59; getrennt = 118; ACS758-050B = 26,4.</small>
+    </div>
   </div></details>
 
   <details><summary>Programmiergleis</summary><div>
-    ${an('prog', 'Programmiergleis angeschlossen (L298N)')}
-    <div class="raster" id="progBox">${pin('ena', 'ENA')}${pin('sense', 'SENSE (1-10)')}</div>
+    ${an('prog', 'Programmiergleis angeschlossen (L298N oder DRV8874)')}
+    <div id="progBox">
+      <small id="parallel"></small>
+      <h4>Zusätzliche ESP-Pinbelegung</h4>
+      <div class="raster">${pin('ena', 'ESP-Pin → ENA / SLEEP')}${pin('sense', 'ESP-Pin (1-10) ← SENSE / CS')}</div>
+    </div>
     <div id="svcBox">${an('svc', 'Ohne Programmiergleis über das Hauptgleis senden')}</div>
   </div></details>
 
   <details><summary>Weichen an der Zentrale</summary><div>
     ${an('weichen', 'Direkt angeschlossene Weichen')}
-    <div id="wBox"><div class="kopfW"><span>Nummer</span><span>Pin gerade</span><span>Pin abzweig</span></div><div class="liste" id="wListe"></div><button id="wNeu">+ Weiche</button>
-    <small>Die Nummer (1-2044) ist die Adresse, mit der die Weiche angesteuert wird. Für DCC-Decoder ist sie dann belegt.</small></div>
+    <div id="wBox">
+      <div class="raster"><label>Schaltimpuls in ms<input type="number" min="50" max="2000" id="imp" inputmode="numeric"></label></div>
+      ${an('low', 'Relaismodul schaltet bei LOW')}
+      <div class="kopfW"><span>Nummer</span><span>ESP-Pin gerade</span><span>ESP-Pin abzweig</span></div><div class="liste" id="wListe"></div><button id="wNeu">+ Weiche</button>
+      <small>Die Nummer (1-2044) ist die Adresse, mit der die Weiche angesteuert wird. Für DCC-Decoder ist sie dann belegt.</small>
+    </div>
   </div></details>
 
   <details><summary>Reed-Rückmeldekontakte</summary><div>
     ${an('reed', 'Reed-Kontakte angeschlossen')}
-    <div id="rBox"><div class="liste" id="rListe"></div><button id="rNeu">+ Kontakt</button>
-    <small>Kontakt zwischen Pin und GND. In der Automatik bei „Auf Sensor warten“ wählbar, in HA als Belegt-Sensor.</small></div>
+    <div id="rBox"><h4>Name und ESP-Pin je Kontakt</h4><div class="liste" id="rListe"></div><button id="rNeu">+ Kontakt</button>
+    <small>Kontakt zwischen ESP-Pin und GND. In der Automatik bei „Auf Sensor warten“ wählbar, in HA als Belegt-Sensor.</small></div>
   </div></details>
 
   <button id="hwOk" class="haupt breit">Hardware speichern und neu starten</button>
+
+  <details><summary>Funk an Decoder</summary><div>
+    ${an('funk', 'DCC zusätzlich per Funk senden')}
+    <small>Gilt sofort, ohne Neustart. Nur für eigene Decoder mit Funkempfang auf demselben WLAN-Kanal.</small>
+  </div></details>
 
   <details><summary>Home Assistant (MQTT)</summary><div>
     <input class="text" id="mHost" placeholder="IP von Home Assistant (leer = ohne HA)" maxlength="63">
@@ -85,8 +106,8 @@ const HTML = `<style>
   <details open><summary>Zentrale</summary><div id="info"></div></details>
 </ha-card>`;
 
-const ZAHLEN = ['r', 'l', 'ren', 'len', 'sp', 'mva', 'grenze', 'sofort', 'ena', 'sense'];
-const HAKEN = ['strom', 'prog', 'svc', 'weichen', 'reed'];
+const ZAHLEN = ['r', 'l', 'ren', 'len', 'art', 'ris', 'lis', 'sp', 'imp', 'mva', 'grenze', 'sofort', 'ena', 'sense'];
+const HAKEN = ['strom', 'prog', 'svc', 'weichen', 'low', 'reed'];
 
 class DccEinstellungenKarte extends HTMLElement {
   setConfig(config) {
@@ -115,6 +136,12 @@ class DccEinstellungenKarte extends HTMLElement {
     };
 
     for (const id of HAKEN) q(id).onchange = () => this._sichtbar();
+    for (const id of ['r', 'l']) q(id).oninput = () => this._sichtbar();
+    q('art').onchange = () => {                       // passenden Umrechnungswert vorschlagen
+      q('mva').value = q('art').value === '1' ? 26.4 : Number(q('lis').value) ? 118 : 59;
+      this._sichtbar();
+    };
+    q('funk').onchange = () => this._senden({ funk: q('funk').checked });
     q('wNeu').onclick = () => this._weiche();
     q('rNeu').onclick = () => this._reed();
     q('hwOk').onclick = () => {
@@ -130,6 +157,10 @@ class DccEinstellungenKarte extends HTMLElement {
   _sichtbar() {
     const q = this._q;
     q('stromBox').hidden = !q('strom').checked;
+    const acs = q('art').value === '1';
+    q('acsBox').hidden = !acs;
+    q('isBox').hidden = q('isHinweis').hidden = acs;
+    q('parallel').textContent = `Parallel zur BTS7960 angesteuert: IN1 an ESP-Pin ${q('r').value || '?'} (wie RPWM), IN2 an ESP-Pin ${q('l').value || '?'} (wie LPWM). Dafür sind keine eigenen Pins nötig. Beim L298N den ENA-Jumper abziehen.`;
     q('progBox').hidden = !q('prog').checked;
     q('svcBox').hidden = q('prog').checked;
     q('wBox').hidden = !q('weichen').checked;
@@ -216,9 +247,11 @@ class DccEinstellungenKarte extends HTMLElement {
       for (const r of a.hw.rd || []) this._reed(r);
       this._sichtbar();
     }
+    if (this._neu('funk', a.funk)) q('funk').checked = !!a.funk;
     q('meldung').textContent = a.meldung || '';
     const zeilen = [`Firmware ${a.version}`, a.ip ? `Im Heimnetz: ${a.ip}` : 'Nicht im Heimnetz', `WLAN-Kanal ${a.kanal}`];
     if (a.ip && a.kanal !== a.soll_kanal) zeilen.push(`Achtung: Handregler erwarten Kanal ${a.soll_kanal}.`);
+    if (!a.hw || a.hw.art === undefined) zeilen.push('Firmware zu alt für die Hardware-Einstellungen: Zentrale neu flashen (ab V0.9.7).');
     q('info').innerText = zeilen.join('\n');
   }
 }

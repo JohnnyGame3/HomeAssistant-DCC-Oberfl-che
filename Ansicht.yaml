@@ -3,31 +3,30 @@ views:
   - title: Fahrpult
     path: fahrpult
     icon: mdi:train
-    panel: true
+    type: panel
     cards:
       - type: custom:dcc-lok-karte
   - title: Gleisplan
     path: gleisplan
     icon: mdi:map
-    panel: true
+    type: panel
     cards:
       - type: custom:dcc-gleisplan-karte
   - title: CV-Tool
     path: cv-tool
     icon: mdi:cog
-    panel: true
+    type: panel
     cards:
       - type: custom:dcc-cv-karte
-    type: panel
   - title: Automatik
     path: automatik
     icon: mdi:play-circle-outline
-    panel: true
+    type: panel
     cards:
       - type: custom:dcc-automatik-karte
   - title: Einstellungen
     path: einstellungen
     icon: mdi:cog-outline
-    panel: true
+    type: panel
     cards:
       - type: custom:dcc-einstellungen-karte

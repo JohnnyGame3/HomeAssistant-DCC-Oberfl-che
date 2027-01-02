@@ -58,32 +58,31 @@ views:
   - title: Fahrpult
     path: fahrpult
     icon: mdi:train
-    panel: true
+    type: panel
     cards:
       - type: custom:dcc-lok-karte
   - title: Gleisplan
     path: gleisplan
     icon: mdi:map
-    panel: true
+    type: panel
     cards:
       - type: custom:dcc-gleisplan-karte
   - title: CV-Tool
     path: cv-tool
     icon: mdi:cog
-    panel: true
+    type: panel
     cards:
       - type: custom:dcc-cv-karte
-    type: panel
   - title: Automatik
     path: automatik
     icon: mdi:play-circle-outline
-    panel: true
+    type: panel
     cards:
       - type: custom:dcc-automatik-karte
   - title: Einstellungen
     path: einstellungen
     icon: mdi:cog-outline
-    panel: true
+    type: panel
     cards:
       - type: custom:dcc-einstellungen-karte
 ```
@@ -231,15 +230,16 @@ type: custom:dcc-einstellungen-karte
 | Bereich | Inhalt |
 |---|---|
 | Darstellung | Farbe der DCC-Karten oder die von Home Assistant |
-| Hauptgleis | Pins der H-Brücke, Strommessung ein/aus mit Pin und Grenzwerten |
-| Programmiergleis | ein/aus, Pins |
-| Weichen an der Zentrale | ein/aus, je Weiche Nummer und zwei Pins (bis 8) |
+| Hauptgleis | ESP-Pins der H-Brücke, Strommessung über die IS-Pins oder einen ACS758 |
+| Programmiergleis | ein/aus, ESP-Pins (IN1/IN2 laufen parallel zur H-Brücke) |
+| Weichen an der Zentrale | ein/aus, Nummer und ESP-Pins je Weiche (bis 8), Impulsdauer |
+| Funk an Decoder | ein/aus, gilt sofort |
 | Reed-Rückmeldekontakte | ein/aus, je Kontakt Name und Pin (bis 8) |
 | Home Assistant (MQTT) | IP, Port, Benutzer, Passwort |
 | WLAN | Heimnetz und eigenes WLAN der Zentrale |
 | Zentrale | Firmware-Version, IP, WLAN-Kanal |
 
-Nach dem Speichern von Hardware, MQTT oder WLAN startet die Zentrale neu. Passwörter gehen unverschlüsselt über MQTT. Passende Firmware nötig (ab V0.9.6).
+Nach dem Speichern von Hardware, MQTT oder WLAN startet die Zentrale neu. Passwörter gehen unverschlüsselt über MQTT. Passende Firmware nötig (ab V0.9.7).
 
 Reed-Kontakte erscheinen als Belegt-Sensoren am Gerät „DCC-Zentrale“ und sind in der Automatik bei „Auf Sensor warten“ wählbar.
 
